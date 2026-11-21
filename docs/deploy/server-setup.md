@@ -124,7 +124,7 @@ BIOS 的菜单每个品牌不一样，名字只是大致的；找不到就拍张
 
 | 项 | 做法 | 为什么 |
 |---|---|---|
-| **合盖不休眠** | `/etc/systemd/logind.conf` 里设 `HandleLidSwitch=ignore`、`HandleLidSwitchExternalPower=ignore`、`HandleLidSwitchDocked=ignore`，然后 `sudo systemctl restart systemd-logind` | 默认合盖就挂起，服务器就没了 |
+| **合盖不休眠** | **已在服务器验证（2026-11-21，见第 8 节）**：不改主文件，新建 `/etc/systemd/logind.conf.d/ury-lid.conf`，写 `[Login]` 加 `HandleLidSwitch=ignore`、`HandleLidSwitchExternalPower=ignore`、`HandleLidSwitchDocked=ignore`；`sudo systemctl kill -s HUP systemd-logind` 让它重读（不用 restart，restart 可能影响登录会话），再重启一次最稳 | 默认合盖就挂起，服务器就没了 |
 | **彻底禁用休眠和挂起** | `sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target` | 防止任何原因进入睡眠 |
 | **屏幕自动关** | `/etc/default/grub` 的 `GRUB_CMDLINE_LINUX_DEFAULT` 加 `consoleblank=60`，`sudo update-grub` | 屏幕常亮发热、耗电 |
 | **电池** | 首选：把充电上限设到 60%～80%（`cat /sys/class/power_supply/BAT0/charge_control_end_threshold` 有这个文件就能设；没有的话看 BIOS 里有没有"电池保养模式"）。做不到又能拆电池：拆掉电池，配 UPS。 | 24 小时满电插着，电池会鼓包，是**安全问题**。电池留着的好处：它本身就是一个小 UPS |
@@ -446,3 +446,40 @@ Tunnel → Public Hostname → 添加：
 - **第 2 步要在另一台机器上做**：服务器上恢复成功，只能说明服务器上的文件和密码对得上；另一台机器能打开，才说明 R2 里的东西和密码管理器里的密码是独立可用的（服务器坏了、被偷了也能用）。
 - 第 4 步是换盘与否的决策依据之一（`operations.md` 3.1）；换不换盘由店主在 12/8 前决定。
 
+## 8. 演练记录（B 部分，2026-11-21）
+
+对着真实的服务器（Ubuntu Server 24.04.5，在家里的网络上）做的，第 1 批全是只读检查，第 2 批改了一处配置并重启。**这里不写真实的 IP 和密码**（公开仓库，第 0 节）；地址写成 `<服务器地址>`。
+
+### 8.1 第 1 批（只读检查）的结论
+
+| 项 | 结果 | 之后要做的 |
+|---|---|---|
+| 系统和时区 | Ubuntu 24.04.5；时区 `Asia/Tokyo`，时钟已同步 | 无 |
+| 磁盘 | NVMe 231 GB，已用约 6% | 无 |
+| 交换区 | 已有约 8 GB，`swappiness` 默认值 | 只改 `vm.swappiness=10`，不再另建交换区（1.3） |
+| 工具 | `smartctl`、`rclone`、`msmtp`、`ufw`、`curl` 已装；Docker 和 Docker Compose 已装 | 无 |
+| 防火墙 | ufw 已启用，默认拒绝入站，只放行 22/tcp，来源是店内网段 | **不再加规则**：设备只访问 80/tcp（nginx，含 `/socket.io`）和 8081/tcp（演练站点），都是 Docker 发布的端口，**不经过 ufw**，靠 `compose.ury.yaml` 只绑定 `LAN_IP` 和 `127.0.0.1` 限制（1.4）。打印机是服务器连出去，出站默认允许 |
+| SSH | 默认配置：`sshd_config` 里没有 `Port`、`PasswordAuthentication`、`PermitRootLogin`；**`ssh.socket` 按需启动**（Ubuntu 24.04 默认：`ssh.socket` 监听 22，有人连才拉起 `ssh.service`） | 关闭密码登录**暂不做**，等密钥登录测通后再决定 |
+| 合盖 | `logind.conf` 里没有 `HandleLidSwitch`，默认合盖会休眠 | 第 2 批已修复（见 8.2） |
+| 待重启 | `/var/run/reboot-required` 存在 | 第 2 批已重启 |
+
+**关于 `sshd -T` 报 `Missing privilege separation directory: /run/sshd`、`systemctl is-active ssh` 是 `inactive`：** 不是故障。24.04 的 `ssh.socket` 按需启动：没有 SSH 连接时 `ssh.service` 不运行，`/run/sshd` 是它启动时才建的。在服务器本机终端查 SSH 配置，要看 `systemctl is-active ssh.socket`（应为 `active`），或直接读 `/etc/ssh/sshd_config` 和 `/etc/ssh/sshd_config.d/`。**在 socket 模式下 `sshd_config` 里的 `Port` 不起作用**，端口由 `ssh.socket` 的 `ListenStream` 决定。
+
+### 8.2 第 2 批（写了一处配置，重启一次）
+
+1. 新建 `/etc/systemd/logind.conf.d/ury-lid.conf`：`[Login]` 加 `HandleLidSwitch=ignore`、`HandleLidSwitchExternalPower=ignore`、`HandleLidSwitchDocked=ignore`。
+2. `sudo systemctl kill -s HUP systemd-logind`，重启前先验证：`systemd-analyze cat-config systemd/logind.conf | grep -i lid` 读到三行 `ignore`，`busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager HandleLidSwitch` 返回 `s "ignore"`。
+3. `sudo reboot`。重启后：`uptime` 约 1 分钟；`/var/run/reboot-required` 已不存在；网卡地址**没有变**；`ssh.socket` 和 `docker` 都是 `active`；上面三行 `ignore` 和 `busctl` 的 `s "ignore"` 仍然正确。
+
+### 8.3 服务器现在的状态（2026-11-21，第 2 批之后）
+
+- 时区 `Asia/Tokyo`；系统已更新并重启过，没有待重启项。
+- ufw 启用：默认拒绝入站，只放行店内网段的 22/tcp。
+- SSH：默认配置（密码登录仍然开着），`ssh.socket` 按需启动。**还没配密钥。**
+- 合盖已显式设为 `ignore`（`ury-lid.conf`）。**还没有 `mask` 休眠 / 挂起的 target**（1.2 的第二行），**也没有设 `consoleblank`**。
+- Docker 和工具已装，**业务容器还没有起**（2 节之后）。
+- 网络：有线网卡用的是 DHCP 分配的地址（家里的 Mesh 路由器做不了预留）；这次重启后没有变，但**不保证**，见 1.1 和 `operations.md`。
+
+### 8.4 还没做的（第 3 批起）
+
+SSH 密钥登录（测通后再决定是否关闭密码登录）、`mask` 休眠 target、`consoleblank`、`vm.swappiness=10`、自动安全更新（`unattended-upgrades`，不自动重启）、取代码、构建镜像、`.env`、起容器、建站点。每一步写数据、改网络、删文件的，先列出清单并得到确认。

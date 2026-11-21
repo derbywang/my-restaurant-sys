@@ -118,6 +118,7 @@
 | 最近一次成功的备份 | 超过 26 小时 | 备份过期 |
 | 容器 | 有不在运行的（`configurator` 除外，它只跑一次） | 有服务没有在运行 |
 | Tunnel | `cloudflared` 不在运行 | Tunnel 不在线 |
+| **服务器的地址**（`.env` 的 `LAN_IP` 与网卡的实际地址） | 不一致（网卡没有这个地址，包括网线拔了），**第一次读到就发**，同一个状态发一次，恢复后再变会再发 | 服务器的地址变了（原因和对策：`server-setup.md` 1.1） |
 | SSD 寿命已用（`smartctl` 的 `Percentage Used`；SATA 的 SSD 取"剩余寿命"属性换算） | 超过 80% | SSD 寿命将尽 |
 | SSD 自检（`smartctl -H`） | 不是 `PASSED` | SSD 自检不通过 |
 | **硬盘读数**（NVMe 的 Integrity Errors、Available Spare、Critical Warning） | **比基线差就报，第一次读到就发**（不等第二次）；同一个值只发一次，更坏再发 | 硬盘在恶化，需要换盘 |

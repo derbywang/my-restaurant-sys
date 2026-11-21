@@ -53,6 +53,12 @@ case "${FAKE_SSD:-nvme}" in
 	silent) echo "nothing useful" ;;
 esac
 S
+cat > "$T/bin/ip" <<'S'
+#!/usr/bin/env bash
+# ip -4 -o addr show: the loopback and the wired card (the address is FAKE_LAN, "none" = the card has no address)
+echo "1: lo    inet 127.0.0.1/8 scope host lo"
+[ "${FAKE_LAN:-192.168.50.10}" = none ] || echo "2: enp1s0    inet ${FAKE_LAN:-192.168.50.10}/24 brd 192.168.50.255 scope global dynamic enp1s0"
+S
 chmod +x "$T/bin/"*
 echo "the-passphrase-of-the-password-manager" > "$T/passphrase"
 meminfo() { printf 'MemTotal: 8000000 kB\nMemAvailable: %d kB\nSwapTotal: 4194304 kB\nSwapFree: %d kB\n' $(($1 * 1024)) $(((4096 - $2) * 1024)) > "$T/meminfo"; }
@@ -372,5 +378,59 @@ sed -i '/^SSD_BASELINE_/d' "$T/conf"
 code=$(report conclusion --to "2026-12-18 08:00:00")
 ok "report/ssd: no baseline in the conf -> the drive is not judged" '[ "$code" = 0 ] && ! grep -q "硬盘在恶化" "$T/rep"'
 sed -i 's/^SSD_DEVICE=.*/&\nSSD_BASELINE_MEDIA_ERRORS=7\nSSD_BASELINE_SPARE=75\nSSD_BASELINE_UNSAFE=46/' "$T/conf"
+
+# an hour without a single order (the night): grep finds nothing, and with `set -e -o pipefail` that stopped the whole run of the hour
+# (found 2026-11-21, with the lan tests): no block in the log and no check at all
+reset; now_stamp; meminfo 600 100; unset FAKE_NGINX_LOG; "$here/health.sh" record > "$T/out" 2>&1; "$here/health.sh" record > "$T/out" 2>&1
+ok "health: an hour without any order still writes its block (count=0) and runs the checks (the memory alert is mailed)" \
+	'grep -q "orders_last_hour: count=0" "$T"/log/health-*.log && grep -q "Subject:.*内存" "$T/mail"'
+
+# ------------------------------------------------------------------ the address of the server and LAN_IP of the .env
+# The ports 80 and 8081 are published on LAN_IP only: when the DHCP gives the server another address, the devices cannot connect (and after a
+# reboot Docker cannot even start the web container). One reading that differs is the alert, no second reading is waited for.
+lan_env() { echo "LAN_IP=$1" > "$T/compose/.env"; }
+reset; now_stamp; lan_env 192.168.50.10; "$here/health.sh" record > "$T/out" 2>&1
+ok "lan: the address of the card is LAN_IP -> no mail, the log says ok" '! grep -q "地址" "$T/mail" && grep -q "^lan: state=ok lan_ip=192.168.50.10" "$T"/log/health-*.log'
+reset; now_stamp; lan_env 192.168.50.10; FAKE_LAN=192.168.50.77 "$here/health.sh" record > "$T/out" 2>&1
+ok "lan: another address -> a mail at the first reading, with the address of the .env and the address now" \
+	'[ "$(grep -c "^Subject:" "$T/mail")" = 1 ] && grep -q "Subject:.*地址" "$T/mail" && grep -q "192.168.50.10" "$T/mail" && grep -q "192.168.50.77" "$T/mail" && grep -q "LAN_IP" "$T/mail"'
+ok "lan: the log says changed, with both addresses" 'grep -q "^lan: state=changed lan_ip=192.168.50.10 now=.*192.168.50.77" "$T"/log/health-*.log'
+FAKE_LAN=192.168.50.77 "$here/health.sh" record > "$T/out" 2>&1
+ok "lan: the same state is mailed once" '[ "$(grep -c "^Subject:.*地址" "$T/mail")" = 1 ]'
+reset; now_stamp; lan_env 192.168.50.10; FAKE_LAN=none "$here/health.sh" record > "$T/out" 2>&1
+ok "lan: the card has no address at all -> changed too (a cable out is a reason for a mail as well)" 'grep -q "Subject:.*地址" "$T/mail" && grep -q "^lan: state=changed" "$T"/log/health-*.log'
+reset; now_stamp; lan_env 192.168.50.10; FAKE_LAN=192.168.50.77 "$here/health.sh" record > "$T/out" 2>&1; "$here/health.sh" record > "$T/out" 2>&1
+ok "lan: the address is back -> the log says ok again, no second mail for the recovery" '[ "$(grep -c "^Subject:.*地址" "$T/mail")" = 1 ] && [ "$(grep -c "^lan: state=ok" "$T"/log/health-*.log)" = 1 ]'
+FAKE_LAN=192.168.50.99 "$here/health.sh" record > "$T/out" 2>&1
+ok "lan: a change after a recovery is a new mail (the state was cleared)" '[ "$(grep -c "^Subject:.*地址" "$T/mail")" = 2 ]'
+reset; now_stamp; rm -f "$T/compose/.env"; FAKE_LAN=192.168.50.77 "$here/health.sh" record > "$T/out" 2>&1
+ok "lan: no .env (not deployed yet) -> not judged, no mail, the log says so" '! grep -q "地址" "$T/mail" && grep -q "^lan: state=unknown" "$T"/log/health-*.log'
+reset; now_stamp; lan_env ""; FAKE_LAN=192.168.50.77 "$here/health.sh" record > "$T/out" 2>&1
+ok "lan: a .env without a LAN_IP -> not judged either" '! grep -q "地址" "$T/mail" && grep -q "^lan: state=unknown" "$T"/log/health-*.log'
+reset; now_stamp; lan_env 192.168.50.10; meminfo 600 100; FAKE_LAN=192.168.50.77 "$here/health.sh" record > "$T/out" 2>&1; FAKE_LAN=192.168.50.77 "$here/health.sh" record > "$T/out" 2>&1
+ok "lan: a changed address and a low memory are both mailed" 'grep -q "Subject:.*地址" "$T/mail" && grep -q "Subject:.*内存" "$T/mail"'
+reset; now_stamp; lan_env 192.168.50.10; FAKE_LAN=192.168.50.77 "$here/health.sh" daily > "$T/out" 2>&1
+ok "lan/daily: the morning mail says whether the address is LAN_IP" 'grep -q "地址" "$T/mail" && grep -q "192.168.50.10" "$T/mail"'
+rm -f "$T/compose/.env"
+
+mklan() { # start, hours, "state=ok lan_ip=... now=..." (written after the block of each hour)
+	local start=$1 hours=$2 fields=$3 h t
+	for h in $(seq 0 "$hours"); do
+		t=$(addsec "$start" $((h * 3600)))
+		echo "lan: $fields" >> "$T/log/health-${t%% *}.log"
+	done
+}
+reset; mkhealth "$START" 96 "" "100" "4000"; mkorders "2026-12-14 09:00:00" 300 0.6 0 0; mklan "$START" 96 "state=ok lan_ip=192.168.50.10 now=192.168.50.10"
+code=$(report conclusion --to "2026-12-18 08:00:00")
+ok "report/lan: the address was LAN_IP all the time -> listed, passes" '[ "$code" = 0 ] && grep -q "服务器地址" "$T/rep" && grep -q "合格" "$T/rep" && ! grep -q "地址变" "$T/rep"'
+reset; mkhealth "$START" 96 "" "100" "4000"; mkorders "2026-12-14 09:00:00" 300 0.6 0 0; mklan "$START" 90 "state=ok lan_ip=192.168.50.10 now=192.168.50.10"; mklan "2026-12-18 03:00:00" 2 "state=changed lan_ip=192.168.50.10 now=192.168.50.77"
+code=$(report conclusion --to "2026-12-18 08:00:00")
+ok "report/lan: the address changed in the period -> not passed, exit 1, red mark, how many readings" '[ "$code" = 1 ] && grep -q "【红】.*服务器地址和 LAN_IP 不一致" "$T/rep" && grep -q "3 次" "$T/rep"'
+reset; mkhealth "$START" 96 "" "100" "4000"; mkorders "2026-12-14 09:00:00" 300 0.6 0 0; mklan "$START" 96 "state=unknown lan_ip= now="
+code=$(report conclusion --to "2026-12-18 08:00:00")
+ok "report/lan: readings that are 'unknown' -> not judged, no failure, no reason for 'not enough data'" '[ "$code" = 0 ] && ! grep -q "服务器地址和 LAN_IP 不一致" "$T/rep"'
+reset; mkhealth "$START" 96 "" "100" "4000"; mkorders "2026-12-14 09:00:00" 300 0.6 0 0
+code=$(report conclusion --to "2026-12-18 08:00:00")
+ok "report/lan: a log from before this check -> not judged, exit 0" '[ "$code" = 0 ] && ! grep -q "服务器地址和 LAN_IP 不一致" "$T/rep"'
 
 echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

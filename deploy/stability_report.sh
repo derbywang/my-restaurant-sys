@@ -41,6 +41,11 @@ paste -d' ' "$W/epochs" <(cut -d'|' -f2 "$W/blocks") > "$W/samples"
 	/^== / { stamp = $2 " " $3; next }
 	/^ssd: / && /media_errors=/ && stamp >= from && stamp <= to { print stamp "|" $0 }' | sort > "$W/ssd"
 
+# the address lines of the period: "stamp|lan: state=ok|changed|unknown ..."
+{ cat "$LOG_DIR"/health-*.log 2>/dev/null || true; } | awk -v from="$FROM" -v to="$TO" '
+	/^== / { stamp = $2 " " $3; next }
+	/^lan: / && stamp >= from && stamp <= to { print stamp "|" $0 }' | sort > "$W/lan"
+
 # the orders of the period: the seconds, each order once
 { cat "$LOG_DIR"/order-times-*.log 2>/dev/null || true; } | sort -u | awk -v from="$FROM" -v to="$TO" '{ stamp = $1 " " $2; if (stamp >= from && stamp <= to) print $3 }' | sort -n > "$W/orders"
 
@@ -62,7 +67,7 @@ first_last_medians() { # column -> "first last", or nothing when there is no fir
 	echo "$f $l"
 }
 
-fails=0; missing=0; warnings=""; ssd_bad=0
+fails=0; missing=0; warnings=""; ssd_bad=0; lan_bad=0
 line() { echo "$1"; }
 body=""
 add() { body+="$1"$'\n'; }
@@ -131,6 +136,18 @@ if [ -n "${SSD_BASELINE_MEDIA_ERRORS:-}${SSD_BASELINE_SPARE:-}${SSD_BASELINE_UNS
 		add "5. 硬盘：日志里没有硬盘的详细记录（旧日志，或这块盘不报这些读数），没有判断，不计入结论。"
 	fi
 fi
+# 6. the address of the server against LAN_IP of the .env (docs/deploy/server-setup.md 1.1): the devices cannot connect while they differ.
+# A reading of "unknown" (no .env yet) is not judged; no readings at all (an old log) is not judged either.
+lan_known=$(grep -cE 'state=(ok|changed)' "$W/lan" || true); lan_changed=$(grep -c 'state=changed' "$W/lan" || true)
+if [ "${lan_known:-0}" -gt 0 ]; then
+	if [ "${lan_changed:-0}" -gt 0 ]; then
+		lan_last=$(grep 'state=changed' "$W/lan" | tail -1)
+		add "【红】6. 服务器地址和 LAN_IP 不一致：期间有 ${lan_changed} 次检查（每小时一次，共 ${lan_known} 次）地址和 .env 的 LAN_IP 不同（最近一次：${lan_last#*|lan: }）；这段时间平板和收银台连不上"
+		fails=$((fails + 1)); lan_bad=1
+	else
+		add "6. 服务器地址（${lan_known} 次检查，都和 .env 的 LAN_IP 一致）：合格"
+	fi
+fi
 # for reference (not a criterion): the slowest order and the orders over 2 seconds
 if [ "$n_orders" -gt 0 ]; then
 	add "参考：最慢一单 $(tail -1 "$W/orders") 秒，超过 2 秒的 $(awk '$1 > 2 {n++} END {print n + 0}' "$W/orders") 单"
@@ -151,6 +168,7 @@ if [ -n "$warnings" ]; then
 fi
 if [ "$fails" -gt 0 ]; then code=1; summary="有 ${fails} 项不合格：最小配置不够，要换机器或减负载（docs/deploy/operations.md「最小配置的验证」）。"
 	[ "$ssd_bad" = 1 ] && summary+="（其中硬盘在恶化，需要换盘：docs/deploy/operations.md「硬盘基线和换盘」。）"
+	[ "$lan_bad" = 1 ] && summary+="（其中服务器地址变过：到店后要在路由器做 DHCP 预留，docs/deploy/server-setup.md 1.1。）"
 elif [ "$mode" = conclusion ] && [ "$missing" -gt 0 ]; then code=2; summary="数据不足，现在下不了结论。"
 elif [ "$mode" = preliminary ]; then code=0; summary="初步：目前没有超过标准的项目${missing:+（有 $missing 项数据还不够）}。"
 else code=0; summary="全部合格：最小配置可以开店。"; fi

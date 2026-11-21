@@ -87,7 +87,7 @@ over_long_enough() { local n; n=$(streak "$1" "$2"); [ "$2" = 1 ] && [ "$n" -ge 
 # the orders of the last hour in nginx's log: "count slow p95 max" (seconds)
 order_times() {
 	dc logs --since 1h --no-log-prefix frontend 2>/dev/null |
-		grep -E 'sync_order|add_customer_items|make_invoice' |
+		{ grep -E 'sync_order|add_customer_items|make_invoice' || true; } |
 		sed -n 's/.* rt=\([0-9.]*\).*/\1/p' | sort -n |
 		awk -v slow="$SLOW_SECONDS" '{v[NR] = $1; if ($1 > slow) s++}
 			END {if (NR == 0) {print "0 0 0 0"; exit} i = int(NR * 0.95); if (i < 1) i = 1; printf "%d %d %s %s", NR, s, v[i], v[NR]}'
@@ -99,6 +99,26 @@ order_samples() {
 	dc logs --since 1h --no-log-prefix frontend 2>/dev/null |
 		grep -E 'sync_order|add_customer_items|make_invoice' |
 		sed -n 's/.*\[\([0-9-]*\)T\([0-9:]*\)[+-][0-9:]*\].* rt=\([0-9.]*\).*/\1 \2 \3/p'
+}
+
+# The ports 80 and 8081 are published on LAN_IP of the .env only (docs/deploy/server-setup.md 1.1): when the DHCP gives the server another
+# address the devices cannot connect, and after a reboot Docker cannot start the web container. "ok <LAN_IP> <addresses>",
+# "changed <LAN_IP> <addresses|none>", or "unknown" when there is no .env or it has no LAN_IP (not deployed yet: nothing is judged).
+lan_state() {
+	local want addrs
+	want=$(sed -n 's/^LAN_IP=//p' "$COMPOSE_DIR/.env" 2>/dev/null | tail -1 | tr -d ' "\r' || true)
+	[ -n "$want" ] || { echo "unknown"; return 0; }
+	addrs=$(ip -4 -o addr show 2>/dev/null | awk '{split($4, a, "/"); print a[1]}' | grep -v '^127\.' | paste -sd, - || true)
+	case ",$addrs," in *",$want,"*) echo "ok $want $addrs" ;; *) echo "changed $want ${addrs:-none}" ;; esac
+}
+lan_check() {
+	local state want addrs
+	read -r state want addrs <<< "$(lan_state)"
+	if [ "$state" = changed ]; then
+		alert lan "服务器的地址变了" "服务器现在的地址是 ${addrs}，但 .env 里的 LAN_IP 是 ${want}。80 和 8081 端口只发布在 LAN_IP 上，所以平板和收银台现在连不上（重启后 Docker 也起不来）。对策：路由器上给服务器做 DHCP 预留；或者把 .env 的 LAN_IP 改成现在的地址，再 dc up -d（docs/deploy/server-setup.md 1.1）。"
+	else
+		rm -f "$STATE/lan"   # back to normal (or not judged): the next change is mailed again
+	fi
 }
 
 # alert <key> <subject> <body>: the same alert is mailed once in $ALERT_REPEAT_HOURS
@@ -177,6 +197,7 @@ checks() {
 	fi
 	case "$ssd_health" in "?" | PASSED | OK) ;; *) alert ssd-health "SSD 自检不通过" "smartctl 报告硬盘健康状态是 ${ssd_health}。硬盘可能要坏了：马上确认备份，准备更换。" ;; esac
 	ssd_checks
+	lan_check
 	systemctl is-active --quiet cloudflared || alert tunnel "Tunnel 不在线" "cloudflared 没有在运行，顾客的手机扫码打不开点餐页（店内平板不受影响）。"
 }
 
@@ -186,6 +207,9 @@ record() {
 	{
 		echo "== $(now) available_mb=$(available_mb) swap_used_mb=$(swap_used_mb) mem_total_mb=$(mem MemTotal) load=$(cut -d' ' -f1-3 /proc/loadavg) disk_percent=$(disk_percent)"
 		echo "ssd: $(ssd | awk '{print "used_percent=" $1 " written=" $2 " health=" $3}')$(d=$(ssd_detail); [ -z "$d" ] || echo " $d")"
+		local lan state want addrs
+		read -r state want addrs <<< "$(lan_state)"
+		echo "lan: state=${state} lan_ip=${want:-} now=${addrs:-}"
 		echo "orders_last_hour: count=$(echo "$t" | cut -d' ' -f1) slow=$(echo "$t" | cut -d' ' -f2) p95=$(echo "$t" | cut -d' ' -f3)s max=$(echo "$t" | cut -d' ' -f4)s"
 		docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | sed 's/^/  /'
 	} >> "$LOG"
@@ -201,6 +225,16 @@ ssd_summary() {
 	echo "Integrity Errors $(detail_of "$d" media_errors)（基线 ${SSD_BASELINE_MEDIA_ERRORS:-未设}）、Available Spare $(detail_of "$d" spare)%（基线 ${SSD_BASELINE_SPARE:-未设}%）、意外断电 $(detail_of "$d" unsafe_shutdowns)（基线 ${SSD_BASELINE_UNSAFE:-未设}）、Critical Warning $(detail_of "$d" critical_warning)"
 }
 
+lan_summary() {
+	local state want addrs
+	read -r state want addrs <<< "$(lan_state)"
+	case "$state" in
+		ok) echo "和 .env 的 LAN_IP（${want}）一致" ;;
+		changed) echo "【不一致】.env 的 LAN_IP 是 ${want}，网卡现在是 ${addrs}：设备连不上，见 docs/deploy/server-setup.md 1.1" ;;
+		*) echo "没有读到 .env 的 LAN_IP（还没部署？），没有检查" ;;
+	esac
+}
+
 daily() {
 	local yesterday worst fails
 	yesterday="$LOG_DIR/health-$(date -d yesterday +%F).log"
@@ -210,6 +244,7 @@ daily() {
 没有在运行的服务：$(stopped_services)（空 = 全部在运行）
 SSD：$(ssd | awk '{print "寿命已用 " $1 "%，累计写入 " $2 "，自检 " $3}')
 硬盘：$(ssd_summary)
+服务器地址：$(lan_summary)
 昨天可用内存最低的一小时：${worst:-没有记录}
 deploy_check（${ACTIVE_SITE}）：
 ${fails}"

@@ -550,6 +550,8 @@ Tunnel → Public Hostname → 添加：
     systemctl is-active cloudflared docker
     dc exec backend bench --site <在用的站点> execute ury.ury.api.deploy_check.ensure_ok
 
+**2026-11-23 在 `drill.localhost` 上做过一次软重启，通过，见 8.8；冷启动、断电和设备重连还没验证。**
+
 平板和收银台不用人管就能重新连上。再拔一次电源（有电池：不受影响；没有电池：来电后是否自己开机，见 1.2）。
 
 ---
@@ -685,6 +687,35 @@ Tunnel → Public Hostname → 添加：
 
 **更正：** 2026-11-22 前写的"站点配置里有 `encryption_key`"，对新站点不成立，有了加密内容才有。
 
+### 8.8 第 G 批：重启后自检（2026-11-23，`drill.localhost`；一次软重启）
+
+**这是一次「软重启」（`sudo reboot`）的干净记录。它不能代替 8.5 里的 20 次验收（软重启和冷启动混合），也不能代替上线计划第 18 项的断电测试。**
+
+**验证过的**（重启前后各读一次，对比一致）：
+
+| 项 | 结果 |
+|---|---|
+| 重启过程 | `sudo reboot` 一次，GRUB 正常走菜单进入系统，**没有出现 `error: command failed`** |
+| 服务 | 10 个服务全部自动起来（`restart: unless-stopped`），没有 `restarting`；`docker` 是 `enabled` 和 `active` |
+| 站点 | `curl http://127.0.0.1/` 返回 200（重启前后相同） |
+| 数据 | Branch 1、URY Table 10、`drill-` 账号 3，重启前后相同 |
+| 定时任务 | `Scheduler is enabled` |
+| 备份 | 4 次备份（8 个文件）都在；重启前额外做了一次 `20261123_050334`（含导入后的数据，文件名时间是日本时间：站点时区已是 `Asia/Tokyo`） |
+| `deploy_check` | `0 failed, 6 warnings`，和导入后相同的 6 条（receipt printer、registration number、QZ key and certificate、encryption key，加上 `dishes not for self ordering` 和 `test leftovers`），都在预期内 |
+| 服务器地址 | 重启后仍是原来的那个（最后一位 `.186`；真实地址不写进文档），DHCP 预留见上线计划第 17 项 |
+| 内核日志 | `journalctl -b -p err` 只有 VMX / SGX 被 BIOS 禁用、触摸板驱动查询失败（elantech）：与服务器用途无关 |
+
+**没有验证的：**
+
+| 项 | 为什么 |
+|---|---|
+| **冷启动**（断电后自动开机）和冷启动后的 GRUB | 这次只做了软重启；8.5 的 20 次验收里冷启动有，但那是 `drill` 站点和容器还没装时的验收；上线计划第 18 项（用电池耗尽的真实断电测试，至少 3 次含一次过夜）在店里做 |
+| 平板和收银台不用人管就能重新连上 | 现在没有设备，没试过；6.1 里的那一句"平板不用管"仍然是**推测** |
+| `cloudflared` | 还没装（第 5 节），重启后没有检查它 |
+| 连续多次重启的稳定性 | 只重启了一次 |
+| 重启后 `health.sh`、`stability_report.sh`、备份脚本是否自己按时跑 | 它们还没装（`/etc/ury/deploy.conf`、cron 都没建），放到 G-D 单独做 |
+| 站点在断网或路由器重启后的表现 | 没试 |
+
 ### 8.4 还没做的（第 3 批起）
 
-建站点（第 3 节）、设置向导、导入数据（`site-import.md`）、备份到 R2 并在另一个环境恢复（第 7 节）、开机自检（第 6 节）、关闭 SSH 密码登录（密钥已测通，最后再关）。（`vm.swappiness`、自动安全更新已经就绪，见 8.3.1；休眠 target 不 `mask`；`consoleblank` 暂不设。）每一步写数据、改网络、删文件的，先列出清单并得到确认。
+备份到 R2 并在另一个环境恢复（第 7 节）、`health.sh` / `stability_report.sh` / cron / 邮件的安装（`operations.md` 第 1 节）、冷启动和断电后的自检（第 6 节后半；上线计划第 18 项）、浏览器里用三个账号的功能检查（H 步）、关闭 SSH 密码登录（密钥已测通，最后再关）。（`vm.swappiness`、自动安全更新已经就绪，见 8.3.1；休眠 target 不 `mask`；`consoleblank` 暂不设。）每一步写数据、改网络、删文件的，先列出清单并得到确认。

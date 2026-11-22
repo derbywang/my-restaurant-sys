@@ -465,9 +465,13 @@ CPU 是 Intel Core i5（具体型号待告知，1.0 节 ⑤ 第 6 步的输出�
 4. 备份文件名里的时间，设了时区之后才可信。核对备份时间要看设置向导之后的那一次。
 5. **`operations.md` 第 2 节第 1 条、`launch-plan.md` 2.6 里写的"配置备份里有 `encryption_key`"，对"刚建好的新站点"不成立**（有了加密内容之后才成立）。这两处我先不改，等你看过再定。
 6. **Frappe 的 `bench backup` 会自动清理最旧的备份，本地的备份不是长期保管**（2026-11-23，在演练站点上观察到：做第 5 次备份后，`private/backups/` 里只剩 4 次，最早的一次不见了）。**读代码得到的规则**（`frappe/desk/page/backups/backups.py`、`frappe/hooks.py`）：
-   - 保留数量是 **System Settings 的「Number of Backups」（`backup_limit`），出厂默认值在代码里是 3**（这是 Frappe 的默认，**不是演练站点上读到的值**），字段说明就是"Older backups will be automatically deleted"。**演练站点上现在的值没有读过**（只读的读法：`dc exec backend bench --site drill.localhost execute frappe.client.get_single_value --args '["System Settings","backup_limit"]'`）。
+   - 保留数量是 **System Settings 的「Number of Backups」（`backup_limit`）**，字段说明就是"Older backups will be automatically deleted"；Frappe 出厂默认值在代码里是 3。**演练站点上的值已核对（2026-11-23）：3**，是从 `tabSingles` 读出来的已保存的值（不是代码默认值，字段是保存过的），和代码默认一致。**读法**（只读；Single 类型的设置存在 `tabSingles` 里，直接读表能分清"保存过的值"和"没存过、显示默认值"）：
+
+         dc exec backend bench --site drill.localhost execute frappe.db.sql --args '["select field, value from tabSingles where doctype=\"System Settings\" and field=\"backup_limit\""]'
+
+     预期输出 `[["backup_limit", "3"]]`（两列：字段名、值，**演练站点上的实测输出**）；空列表 `[]` 一般表示这个字段没有保存过（此时用的是代码默认值；这一点我没有在没保存过的站点上试过）。（`bench execute` 找不到 `frappe.db.sql` 这个路径时会退回到直接求值，所以能用。**这条命令和输出在演练站点上实际跑过（2026-11-23）。**）
    - 清理由调度器的 `hourly_maintenance` 任务 `delete_downloadable_backups` 做（**每小时一次，所以定时任务必须是开着的**）：把 `private/backups/` 里的文件按文件名里 `-<站点名>` 之前的时间戳分成一套一套（一次备份的数据库、配置、文件备份是一套），按最新文件的时间排序，**保留最新的 `backup_limit` 套，其余套的所有文件全部删除**。
-   - 因为是每小时清一次，两次清理之间本地可以多于 `backup_limit` 套。我们在演练站点上看到"做第 5 次备份后只剩 4 次，最早的一次不见了"，**这是不是 `backup_limit` 在起作用、清理有没有跑过，要等读到演练站点上的值才能确定，目前没有核对**。
+   - 因为是每小时清一次，两次清理之间本地可以多于 `backup_limit` 套。**已核对：** 演练站点的 `backup_limit` 是 3，而我们看到的是"做第 5 次备份后只剩 4 套，最早的一套不见了"，这与"每小时清一次、保留 3 套"**一致**（清理发生在第 4、第 5 次备份之前的某个整点，再做了新的备份，所以多出一套；刚做完备份、还没到下一个整点时本地会比 3 套多）。**仍然没有核对（待观察）：** 整点清理之后本地确实降到 3 套。要看的话：做完备份后记下 `ls private/backups/` 里有几套，等过了下一个整点（日本时间）再数一次，应该降到 3 套；定时任务是开着的（`scheduler status`）。在看到之前，这一条是"按代码和一次观察推出来的"，不是验证过的。
    - **这意味着**：容器里的 `private/backups/` 只是中转，不是保管的地方，而且它在 `sites` 卷里，卷丢了备份也跟着丢。导入数据包时自动做的备份、手工做的备份，**几次之后就会被清掉**。真正长期保管的是 `backup.sh` 做的加密备份（服务器 `/var/backups/ury`，14 天）和 **R2（异地，90 天）**，见第 7 节。**要保留某次备份（比如做危险的操作之前的那次），做完立刻把那一套文件拷出来**，不要放在 `private/backups/` 里等。
    - 演练站点上最早的几套备份（建站后第一次备份、文件名是印度时区时间的那几套）现在还在不在：**推断可能已被清掉，没有核对过文件**。
    - 不要为了留住备份去调大 `backup_limit`：那只是让卷里多放几套，不解决"卷丢了"的问题。

@@ -528,7 +528,7 @@ Tunnel → Public Hostname → 添加：
 - **"关机过夜（至少 8 小时）后冷启动"没有测**，也没有测"真实断电再通电"。这两项在店里的新环境才能测，见 `launch-plan.md` 第 18 项。
 - 关闭 TPM 之后，别的 BIOS 或系统更新会不会让问题再出现。
 
-**处理方式：** BIOS（Dell）→ Security → 关闭 **TPM 2.0 Security**（只改这一项，**不要点 Clear**）。可逆。我们不用 TPM 做磁盘加密，也不做度量启动，所以没有功能损失。关闭之后实测：`/dev/tpm*` 不存在；内核日志有 `No TPM chip found, activating TPM-bypass!`；`mokutil --sb-state` 应仍是 `SecureBoot enabled`（要核对）。
+**处理方式：** BIOS（Dell）→ Security → 关闭 **TPM 2.0 Security**（只改这一项，**不要点 Clear**）。可逆。我们不用 TPM 做磁盘加密，也不做度量启动，所以没有功能损失。关闭之后实测：`/dev/tpm*` 不存在；内核日志有 `No TPM chip found, activating TPM-bypass!`；`mokutil --sb-state` 仍是 `SecureBoot enabled`（已核对，Secure Boot 不受影响）。
 
 **硬盘读数（对基线）：** Integrity Errors 7（基线 7，没变）；Unsafe Shutdowns 基线 46，排查期间在 GRUB 里输 `reboot` 使它增加到 48，这几次是我们自己造成的，**不是换盘理由**，也不是断电（`operations.md` 3.1）。
 

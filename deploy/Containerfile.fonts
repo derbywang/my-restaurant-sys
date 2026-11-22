@@ -1,0 +1,27 @@
+# The Japanese font layer of the shop's image (docs/deploy/server-setup.md, 2.4.1).
+#
+# The receipt printer path draws the receipt as a picture ON THE SERVER (wkhtmltoimage, ury/printing/bitmap.py) and sends the picture to the
+# printer, so the server's image needs a font with Japanese glyphs. The image that frappe_docker builds has only DejaVu: every Japanese
+# character on the paper (and in the PDFs of wkhtmltopdf) would be an empty box. The development container has Noto Sans JP, put there by
+# hand, which is why nobody saw it before the first container of the server was looked at (2026-11-23).
+#
+# This file adds one layer on top of an image that is already built, so frappe_docker's Containerfile stays as it is:
+#
+#   docker build --build-arg BASE_IMAGE=ury:<tag of the built image> --tag ury:<new tag> --file deploy/Containerfile.fonts deploy
+#
+# fonts-noto-cjk is Debian's package of Noto Sans / Serif CJK (SIL OFL). The base of the image is Debian trixie (frappe_docker's
+# Containerfile: DEBIAN_BASE=trixie), where the package is version 20240730. About 90 MB on disk. On 80 mm paper the receipt came out
+# the same, pixel for pixel, as with the Noto Sans JP of the development container (checked on the development machine, 2026-11-23).
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+
+USER root
+# the last command fails the build here, not at the register, when the layer has no Japanese font
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install --no-install-recommends -y fonts-noto-cjk \
+    && rm -rf /var/lib/apt/lists/* \
+    && fc-cache -f \
+    && fc-list :lang=ja family | grep -q "Noto Sans CJK JP"
+
+# the same user as the image it is built on (frappe_docker's Containerfile ends with USER frappe)
+USER frappe

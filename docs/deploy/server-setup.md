@@ -234,6 +234,40 @@ CPU 是 Intel Core i5（具体型号待告知，1.0 节 ⑤ 第 6 步的输出�
   日志里要有 `START` 和 `EXIT=0` 才算成功；`EXIT` 不是 0 时先读日志的最后 60 行和 `grep -n -iE "killed|error|ENOSPC|ETIMEDOUT|ECONNRESET|could not resolve"`，判断是内存、网络、磁盘还是应用本身的错误，**不要盲目重跑**。
 - 旧镜像保留最近两个（回退用），更早的 `docker image rm`。
 
+### 2.4.1 加日文字体的一层（叠加构建，2026-11-23）【文件已写、没有在服务器上构建过；待服务器】
+
+**为什么**：小票由服务器画成图片再发给打印机（`wkhtmltoimage`），所以镜像里要有日文字体。frappe_docker 构建出来的镜像只有 DejaVu（演练服务器的 backend 容器里 `fc-list` 共 8 个字体，全是 DejaVu，`fc-list :lang=ja` 没有输出），**不装字体，纸上和 PDF 里的日文全是方块**。开发容器里有 Noto Sans JP（手工放在 `~/.local/share/fonts`），所以一直没发现。
+
+**做法**：`deploy/Containerfile.fonts`（本仓库）在已经建好的镜像上再加一层：`apt-get install fonts-noto-cjk`（Debian 的 Noto CJK，镜像基于 Debian trixie，包版本 20240730，约 90 MB），最后一步检查 `fc-list :lang=ja` 里有 `Noto Sans CJK JP`，没有就**构建失败**。frappe_docker 的 `Containerfile` 不改。
+
+**标签命名**：
+- 演练站点：基础镜像 `ury:deploy-drill-2026-11-21`（已有），叠加后是 `ury:deploy-drill-2026-11-21-fonts`。
+- **以后正式构建**：先把 2.4 的构建标成 `ury:<标签>-base`，再叠加成 `ury:<标签>`（`update.sh` 用的是最终标签，**不用改**）：
+
+        docker build --build-arg BASE_IMAGE=ury:<标签>-base --tag ury:<标签> --file /opt/ury/app/deploy/Containerfile.fonts /opt/ury/app/deploy
+
+**演练服务器上的步骤**（每一步写不写、预期、时间；你在服务器上做，窗口 1，tmux 里）：
+
+| # | 命令 | 写不写 | 预期 | 时间 |
+|---|---|---|---|---|
+| 1 | `dc exec backend bench --site drill.localhost backup` 然后 `dc exec backend ls -l sites/drill.localhost/private/backups/` | **写**：新备份文件（换标签前先备份） | 多出一对新文件，时间是日本时间，数据库备份比 1 MB 大一点 | 约 30 秒 |
+| 2 | `git -C /opt/ury/app remote -v` | 只读 | 列出这个检出的远程名字和地址（**不要假设它叫 `origin`**）；**下面第 3、4 步里的 `<远程名>` 按这里的输出填**。地址指向本仓库的 GitHub；输出里没有密码，但有仓库地址，不要贴进文档 | 几秒 |
+| 3 | `git -C /opt/ury/app fetch <远程名>` ；`git -C /opt/ury/app diff --stat deploy-drill-2026-11-21 <远程名>/main -- deploy` | 第 1 条改 `.git`（只取回，不改工作文件）；第 2 条只读 | **只有** `deploy/Containerfile.fonts`（新增）。如果还有别的 `deploy/` 文件被改，**先停下来告诉我** | 约 10 秒 |
+| 4 | `git -C /opt/ury/app checkout --detach <远程名>/main` | **写**：服务器上的代码检出换到最新（演练用的镜像不是从这里构建的，这里只提供 `deploy/` 下的脚本和文件） | `HEAD is now at …`；`ls /opt/ury/app/deploy/Containerfile.fonts` 有这个文件 | 几秒 |
+| 5 | `cd /opt/ury/app && docker build --build-arg BASE_IMAGE=ury:deploy-drill-2026-11-21 --tag ury:deploy-drill-2026-11-21-fonts --file deploy/Containerfile.fonts deploy 2>&1 \| tee ~/build-fonts.log \| tail -15` | **写**：多一个镜像；**要联网**（下载约 57 MB 的包）；磁盘约增加 100～200 MB【估计】 | 最后是 `naming to … ury:deploy-drill-2026-11-21-fonts`，没有 `ERROR`；构建里的 `fc-list … \| grep -q` 通过，否则构建失败 | 约 1～3 分钟【估计】 |
+| 6 | `docker run --rm --entrypoint fc-list ury:deploy-drill-2026-11-21-fonts :lang=ja family \| sort -u` | 只读（起一个临时容器，用完就删） | 列出 `Noto Sans CJK JP`（还有 HK、KR、SC、TC 和 Mono、Serif 的几个）；**不是空的** | 约 5 秒 |
+| 7 | `sed -i 's/^CUSTOM_TAG=.*/CUSTOM_TAG=deploy-drill-2026-11-21-fonts/' /opt/ury/frappe_docker/.env` ；`grep '^CUSTOM_TAG=' /opt/ury/frappe_docker/.env` | **写**：`.env` 里一行。**旧值是 `deploy-drill-2026-11-21`，回滚时改回它** | `CUSTOM_TAG=deploy-drill-2026-11-21-fonts` | 几秒 |
+| 8 | `cd /opt/ury/frappe_docker && dc up -d` | **写**：用新镜像重建 backend、scheduler、队列、websocket 等容器（`sites` 在卷里，数据不动；**容器里的 `/home/frappe/pack` 会消失**，导入已完成，不影响 H 步，初始密码文件在 `sites` 卷里不受影响） | 一串 `Recreated` / `Started`；`configurator` 跑完退出 0；刚起来时 `curl` 可能返回 502，**等 1 分钟** | 约 1～2 分钟 |
+| 9 | `dc ps --format '{{.Service}} {{.State}}' \| sort`；`curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/` | 只读 | 10 个服务 `running`；`200`（或和之前相同） | 约 10 秒 |
+| 10 | `dc exec backend fc-list :lang=ja family \| sort -u`；`dc exec backend which wkhtmltoimage` | 只读 | 有 `Noto Sans CJK JP`；`/usr/local/bin/wkhtmltoimage` | 几秒 |
+| 11 | 数据还在：`dc exec backend bench --site drill.localhost execute frappe.client.get_count --kwargs '{"doctype":"URY Table"}'`（预期 10）；Branch（预期 1）；初始密码文件在；`deploy_check.run` | 只读 | 和换标签前相同；`deploy_check` 0 failed | 约 1 分钟 |
+
+**验收（照这个顺序，不能跳）**：① 第 10 步 `fc-list :lang=ja` 有日文字体；② 在 `http://drill.localhost:8080/app/ury-receipt-printer/レジ`（Administrator）按「テスト印刷」，**纸上的日文是字，不是方块**（标题「テスト印刷」、「紙幅 80 mm（576 点）」、「アドレス」「方式」）；③ **纸宽框没变**：框的左右两边都贴到纸边，右边的「右 ▶」看得见（和 `printer.md` 第 13 节的判断一样）；④ 纸约 6～7.5 厘米长。**这一步会出纸，只做一次**。`fc-list` 没有日文字体之前**不要按**。
+
+**回滚（改回旧标签）**：`sed -i 's/^CUSTOM_TAG=.*/CUSTOM_TAG=deploy-drill-2026-11-21/' /opt/ury/frappe_docker/.env`，`cd /opt/ury/frappe_docker && dc up -d`，再做第 9、11 步；第 10 步的 `fc-list :lang=ja` 应该又变回没有输出（回滚成功的标志）。叠加层不改数据库、不跑 migrate，**所以回滚不需要还原备份**；备份只是换标签前的保险。新镜像 `ury:deploy-drill-2026-11-21-fonts` 回滚后留着，不用删（要删先问负责人）。
+
+**在开发机上验证过的（只读渲染，不碰打印机）**：用 Debian trixie 的 `fonts-noto-cjk`（20240730，和镜像同版本）画 80 mm 的 `ご請求明細` / `領収書` 样本，和开发容器里现在用的 Noto Sans JP **逐像素比较：0 个像素不同**（尺寸都是 576×1010 点，一行字数、换行位置、字宽、粗体都一样；用 Debian 的默认 fontconfig 规则，不指定字体时汉字取的是 JP 字形，和显式指定 `Noto Sans CJK JP` 0 个像素不同，和 SC 版不同 4500 个像素、和 KR 版不同 863 个像素）。**没有验证的**：在真实的服务器镜像里的渲染（上面验收第 ②③ 步就是）；容器里 fontconfig 的默认规则和开发机完全一样（我只在开发机上用了系统规则加这个包）；叠加层构建能不能在服务器上成功（开发容器里没有 Docker，没有构建过）。
+
 ### 2.5 `.env`【已读代码】
 
     cd /opt/ury/frappe_docker

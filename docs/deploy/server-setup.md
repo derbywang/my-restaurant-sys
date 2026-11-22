@@ -268,6 +268,22 @@ CPU 是 Intel Core i5（具体型号待告知，1.0 节 ⑤ 第 6 步的输出�
 
 **在开发机上验证过的（只读渲染，不碰打印机）**：用 Debian trixie 的 `fonts-noto-cjk`（20240730，和镜像同版本）画 80 mm 的 `ご請求明細` / `領収書` 样本，和开发容器里现在用的 Noto Sans JP **逐像素比较：0 个像素不同**（尺寸都是 576×1010 点，一行字数、换行位置、字宽、粗体都一样；用 Debian 的默认 fontconfig 规则，不指定字体时汉字取的是 JP 字形，和显式指定 `Noto Sans CJK JP` 0 个像素不同，和 SC 版不同 4500 个像素、和 KR 版不同 863 个像素）。**没有验证的**：在真实的服务器镜像里的渲染（上面验收第 ②③ 步就是）；容器里 fontconfig 的默认规则和开发机完全一样（我只在开发机上用了系统规则加这个包）；叠加层构建能不能在服务器上成功（开发容器里没有 Docker，没有构建过）。
 
+**实测记录（2026-11-23，演练站点 `drill.localhost`，按上面的 11 步做的，验收通过）：**
+
+| 步骤 | 结果 |
+|---|---|
+| 取代码 | `git fetch` 取到 `1914b90`；`deploy/` 下只多了 `Containerfile.fonts`（和预期一致） |
+| 换标签前备份 | `20261123_073643`（日本时间） |
+| `docker build` | 成功，日志在服务器的 `~/build-fonts.log`。新镜像 `ury:deploy-drill-2026-11-21-fonts` **5.71 GB**，旧镜像 5.54 GB，**增加约 170 MB**（比我之前估计的约 90 MB 大，原因没有查，**没有验证**；我的 90 MB 是在开发机上解包后量的字体目录大小） |
+| 单独验证新镜像 | `docker run … fc-list :lang=ja`：有 `Noto Sans CJK JP`，共 **15 个字体族**（含 HK、KR、SC、TC，以及 Serif 和 Mono） |
+| 换标签 | `.env` 的 `CUSTOM_TAG` 从 `deploy-drill-2026-11-21` 改成 `deploy-drill-2026-11-21-fonts`；`dc up -d` 后 10 个服务 `running`，`curl` 200 |
+| 容器里 | backend 容器的 `fc-list :lang=ja` 有日文字体；`wkhtmltoimage` 在 `/usr/local/bin` |
+| **最终验收** | 「テスト印刷」出纸：**日文全部是字，不是方块**；纸宽框左右两边贴纸边，「◀ 左」「右 ▶」都在；切刀正常；**ePOS-Print 经 backend 容器直打** |
+
+**没验证的：** 带日文菜名的真实账单和領収書的版面（只看了测试页）、钱箱、长时间稳定性、有线断开后的恢复。这些放在 11/28–29 的打印机测试和到店后的实机验证里（`printer.md` 第 5、19、20 节）。
+
+**构建时的一个警告（不影响）：** `docker build` 报 `InvalidDefaultArgInFrom`：`Containerfile.fonts` 的 `ARG BASE_IMAGE` 没有默认值，`FROM ${BASE_IMAGE}` 在检查阶段看到的是空名字。构建时我们总是传 `--build-arg BASE_IMAGE=…`，所以没有实际问题。**待办**：给它一个默认值把警告消掉（见 `launch-plan.md` 第 28 项），先不改。
+
 ### 2.5 `.env`【已读代码】
 
     cd /opt/ury/frappe_docker
@@ -448,6 +464,13 @@ CPU 是 Intel Core i5（具体型号待告知，1.0 节 ⑤ 第 6 步的输出�
 3. **配置备份里有站点数据库的密码（`db_password`），有了 `encryption_key` 之后还有它**：不进仓库、不贴聊天、不发邮件；传到 R2 只走加密途径（`operations.md` 第 2 节：打成一个包，用密码管理器里的备份密码加密，**没加密的文件不离开服务器**）。
 4. 备份文件名里的时间，设了时区之后才可信。核对备份时间要看设置向导之后的那一次。
 5. **`operations.md` 第 2 节第 1 条、`launch-plan.md` 2.6 里写的"配置备份里有 `encryption_key`"，对"刚建好的新站点"不成立**（有了加密内容之后才成立）。这两处我先不改，等你看过再定。
+6. **Frappe 的 `bench backup` 会自动清理最旧的备份，本地的备份不是长期保管**（2026-11-23，在演练站点上观察到：做第 5 次备份后，`private/backups/` 里只剩 4 次，最早的一次不见了）。**读代码得到的规则**（`frappe/desk/page/backups/backups.py`、`frappe/hooks.py`）：
+   - 保留数量是 **System Settings 的「Number of Backups」（`backup_limit`），出厂默认值在代码里是 3**（这是 Frappe 的默认，**不是演练站点上读到的值**），字段说明就是"Older backups will be automatically deleted"。**演练站点上现在的值没有读过**（只读的读法：`dc exec backend bench --site drill.localhost execute frappe.client.get_single_value --args '["System Settings","backup_limit"]'`）。
+   - 清理由调度器的 `hourly_maintenance` 任务 `delete_downloadable_backups` 做（**每小时一次，所以定时任务必须是开着的**）：把 `private/backups/` 里的文件按文件名里 `-<站点名>` 之前的时间戳分成一套一套（一次备份的数据库、配置、文件备份是一套），按最新文件的时间排序，**保留最新的 `backup_limit` 套，其余套的所有文件全部删除**。
+   - 因为是每小时清一次，两次清理之间本地可以多于 `backup_limit` 套。我们在演练站点上看到"做第 5 次备份后只剩 4 次，最早的一次不见了"，**这是不是 `backup_limit` 在起作用、清理有没有跑过，要等读到演练站点上的值才能确定，目前没有核对**。
+   - **这意味着**：容器里的 `private/backups/` 只是中转，不是保管的地方，而且它在 `sites` 卷里，卷丢了备份也跟着丢。导入数据包时自动做的备份、手工做的备份，**几次之后就会被清掉**。真正长期保管的是 `backup.sh` 做的加密备份（服务器 `/var/backups/ury`，14 天）和 **R2（异地，90 天）**，见第 7 节。**要保留某次备份（比如做危险的操作之前的那次），做完立刻把那一套文件拷出来**，不要放在 `private/backups/` 里等。
+   - 演练站点上最早的几套备份（建站后第一次备份、文件名是印度时区时间的那几套）现在还在不在：**推断可能已被清掉，没有核对过文件**。
+   - 不要为了留住备份去调大 `backup_limit`：那只是让卷里多放几套，不解决"卷丢了"的问题。
 
 ### 3.5 正式站点建站时的向导注意事项（2026-11-22，演练站点 `drill.localhost` 走了一遍）
 

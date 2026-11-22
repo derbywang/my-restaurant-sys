@@ -225,14 +225,32 @@ CPU 是 Intel Core i5（具体型号待告知，1.0 节 ⑤ 第 6 步的输出�
          scp ury-image.tar.gz ury@ury.lan:/opt/ury/
          gunzip -c /opt/ury/ury-image.tar.gz | docker load               # 服务器
 
-- 构建大约要 15～40 分钟【估计】。旧镜像保留最近两个（回退用），更早的 `docker image rm`。
+- **实测（2026-11-22，演练服务器，8 GB）：构建用了约 13 分钟（日本时间 10:35:33 到 10:48:52，`EXIT=0`），镜像占磁盘约 5.5 GB。** 先前的估计是 15～40 分钟，实际更快（网络好、缓存为空也只构建一次）。`bench version`：erpnext 15.124.2、frappe 15.125.0、hrms 15.64.7、ury 3.0.0-beta.1；四个前端画面的文件都在。
+- **放后台运行，SSH 断了也不会中断**（日志写进文件，用 `tail -2` 看进度；时间是服务器的日本时间）。演练时用的就是这条（`<标签>` 换成要部署的标签）：
+
+      cd /opt/ury/frappe_docker
+      nohup setsid bash -c 'echo "START $(date -Is)"; docker build --progress=plain --build-arg=FRAPPE_PATH=https://github.com/frappe/frappe --build-arg=FRAPPE_BRANCH=v15.125.0 --build-arg=PYTHON_VERSION=3.14 --build-arg=NODE_VERSION=24 --secret=id=apps_json,src=apps.json --tag=ury:<标签> --file=images/custom/Containerfile .; rc=$?; echo "EXIT=$rc $(date -Is)"' > /opt/ury/build-<标签>.log 2>&1 < /dev/null &
+
+  日志里要有 `START` 和 `EXIT=0` 才算成功；`EXIT` 不是 0 时先读日志的最后 60 行和 `grep -n -iE "killed|error|ENOSPC|ETIMEDOUT|ECONNRESET|could not resolve"`，判断是内存、网络、磁盘还是应用本身的错误，**不要盲目重跑**。
+- 旧镜像保留最近两个（回退用），更早的 `docker image rm`。
 
 ### 2.5 `.env`【已读代码】
 
     cd /opt/ury/frappe_docker
     cp ../app/deploy/env.example .env && chmod 600 .env
-    openssl rand -base64 24        # 数据库 root 密码：填进 DB_PASSWORD，同时存进密码管理器
-    nano .env                      # CUSTOM_TAG、DB_PASSWORD、LAN_IP、ACTIVE_SITE、STAGING_SITE
+    sed -i 's|^CUSTOM_TAG=.*|CUSTOM_TAG=<标签>|; s|^ACTIVE_SITE=.*|ACTIVE_SITE=<站点>|; s|^STAGING_SITE=.*|STAGING_SITE=<另一个站点>|' .env
+    PW=$(openssl rand -hex 24); sed -i "s|^DB_PASSWORD=.*|DB_PASSWORD=${PW}|" .env; unset PW
+    nano .env                      # 只改 LAN_IP=（用 `ip -br addr` 现查的地址）
+
+- **数据库 root 密码用 `openssl rand -hex 24`，用 `sed` 直接写进 `.env`，密码不出现在屏幕上，也不进聊天或 shell 历史。**（原先写的是 `openssl rand -base64 24`：base64 的输出可能含 `/`、`+`、`=`，`sed` 里 `/` 会和分隔符冲突，别的工具里 `=`、`+` 也要转义；hex 只含 0-9 和 a-f，48 个字符，强度同样是 192 位，没有这些问题。）
+- 需要存进密码管理器时，在服务器终端里 `grep ^DB_PASSWORD /opt/ury/frappe_docker/.env`，复制走，然后 `clear`；**不要贴到聊天里**。
+- **`LAN_IP` 是这台服务器当时在店内网络里的地址，不写进文档和提交**（公开仓库，第 0 节）；地址变了要重写（`health.sh` 会发现不一致）。
+- 检查（密码和地址被遮住，可以贴出来）：
+
+      stat -c '%a %U' .env; grep -c '^DB_PASSWORD=[0-9a-f]\{48\}$' .env; grep -c '^LAN_IP=192\.168\.' .env
+      sed -E 's/^(DB_PASSWORD|LAN_IP)=.*/\1=<hidden>/' .env | grep -vE '^#|^$'
+
+  预期：`600 ury`、两个 `1`，其余项是你填的值。
 
 ### 2.6 启动【已读代码：文件和服务名；待服务器：实际起得来】
 
@@ -240,9 +258,13 @@ CPU 是 Intel Core i5（具体型号待告知，1.0 节 ⑤ 第 6 步的输出�
 
     alias dc='docker compose --project-directory /opt/ury/frappe_docker -f /opt/ury/frappe_docker/compose.yaml -f /opt/ury/frappe_docker/overrides/compose.mariadb.yaml -f /opt/ury/frappe_docker/overrides/compose.redis.yaml -f /opt/ury/app/deploy/compose.ury.yaml'
 
-    dc config >/dev/null && echo OK      # 先检查四个文件合起来没有错
+    source ~/.bashrc                      # 先单独运行这一条，让别名生效
+    dc config >/dev/null && echo OK      # 再运行这一条：先检查四个文件合起来没有错
     dc up -d
     dc ps                                # configurator 是 exited（它只跑一次），其余都是 running
+
+- **`source ~/.bashrc` 和 `dc` 不能写在同一行**：别名在整行读完之后才生效，同一行里紧跟着用 `dc` 会报找不到命令。分成两条运行（先 `source`，下一条再用 `dc`），或者新开一个终端。
+- **刚 `dc up -d` 之后立刻 `curl` 会得到 `502`**（backend 还在启动）。等约一分钟再试，站点还没建时应当返回 `404`（说明 nginx 和 backend 通了）。
 
 `deploy/compose.ury.yaml` 加了什么：
 
@@ -542,6 +564,18 @@ Tunnel → Public Hostname → 添加：
 4. **一次只改一件事**，不然不知道是哪一件起了作用（这次先只关 TPM，不同时升 BIOS 或改别的启动设置）。
 5. 不要把"在 `grub>` 里输 `reboot` 再起一次"当成处理方法：它每次都会让 Unsafe Shutdowns 增加（并触发邮件）。
 
+### 8.6 第 3c 批：镜像和容器（2026-11-22，演练站点名 `drill.localhost` / `drill2.localhost`，标签 `deploy-drill-2026-11-21`）
+
+| 步 | 结果 |
+|---|---|
+| 目录、取代码、`apps.json` | `/opt/ury`；`frappe_docker` 固定在 `fbf76ed`；本仓库在标签 `deploy-drill-2026-11-21`（`e0899d0`）；`apps.json` 的三个版本固定 |
+| 构建（后台，2.4） | **约 13 分钟**（日本时间 10:35:33 到 10:48:52），`EXIT=0`；镜像 `ury:deploy-drill-2026-11-21`，磁盘约 5.5 GB；`bench version`：erpnext 15.124.2、frappe 15.125.0、hrms 15.64.7、ury 3.0.0-beta.1；四个前端画面的文件都在 |
+| `.env`（2.5） | 权限 600；密码是 hex 48 位（在服务器上生成，没有出现在屏幕和聊天里） |
+| 启动（2.6） | 起了 10 个服务，`configurator` 退出 0，`db` healthy；80 和 8081 **只绑定在局域网地址和 `127.0.0.1`**；刚启动时 `curl` 返回 502，约一分钟后返回 404（站点还没建，正常）；**内存合计不到 600 MiB**（没有站点、没有数据时；有数据和访问之后要重新测，`operations.md` 第 5 节） |
+| 实时推送设置（2.7） | `common_site_config.json` 里 `webserver_host` 是 `backend`，`webserver_port` 是 8000 |
+
+**踩到的两个小坑**（已写进 2.6）：`source ~/.bashrc` 和 `dc` 在同一行里，别名找不到；刚起来时 `curl` 返回 502，要等约一分钟。
+
 ### 8.4 还没做的（第 3 批起）
 
-SSH 密钥登录（测通后再决定是否关闭密码登录）、取代码、构建镜像、`.env`（`LAN_IP` 要写**当时**的地址，用 `ip -br addr` 现查，不要沿用旧的）、起容器、建站点。（`vm.swappiness`、自动安全更新已经就绪，见 8.3.1；休眠 target 不 `mask`；`consoleblank` 暂不设。）每一步写数据、改网络、删文件的，先列出清单并得到确认。
+建站点（第 3 节）、设置向导、导入数据（`site-import.md`）、备份到 R2 并在另一个环境恢复（第 7 节）、开机自检（第 6 节）、关闭 SSH 密码登录（密钥已测通，最后再关）。（`vm.swappiness`、自动安全更新已经就绪，见 8.3.1；休眠 target 不 `mask`；`consoleblank` 暂不设。）每一步写数据、改网络、删文件的，先列出清单并得到确认。

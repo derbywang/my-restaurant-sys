@@ -431,6 +431,7 @@ CPU 是 Intel Core i5（具体型号待告知，1.0 节 ⑤ 第 6 步的输出�
 | Payments 页 | 向导生成了 4 种支付方式：現金、クレジットカード、PayPay、楽天ペイ（数据包不碰支付方式，不冲突） |
 | Staff Accounts 页 | 默认有一行 `cashier@example.com`（随机密码）。**三栏都清空后点 Launch，成功**。读回：站点上只有 Administrator 和 Guest，没有 `cashier@example.com`，**没有账号被建出来** |
 | 导入数据包（E 步） | 假数据包（虚构的名字，不进仓库）：先不带 `--apply` 看计划，确认后 `--apply`：`取り込みました`，新账号 3 个；导入后自动跑的 `deploy_check` 是 **0 failed, 6 warnings**。其中 `dishes without a kitchen` 是 OK，**没有**我原来预测的「練習品 has no kitchen」FAIL（原因见下）。已知的两条 WARN：`dishes not for self ordering` 列出 8 个加料；`test leftovers` 提示 `drill-*@example.test` 是测试账号（演练站点上预期） |
+| 选打印机（用命令） | POS Profile「練習店」页面上找不到「Receipt Printer」栏（原因见下面「已知问题」）。改用命令设置：`custom_receipt_printer` 读回是打印机「レジ」，`deploy_check` 的 `receipt printer` 变成 OK（剩 5 条 WARN） |
 
 **B. 只读了代码、没有在演练站点上做过的**（正式站点用之前先找地方试）
 
@@ -448,6 +449,22 @@ CPU 是 Intel Core i5（具体型号待告知，1.0 节 ⑤ 第 6 步的输出�
 - **正式站点上线前，`test leftovers` 必须是 0**：它把名字含 `test` 或以 `@example.com` 结尾的启用账号当成测试账号（`deploy_check.py` 的 `_check_leftovers`）。演练站点的 `drill-*@example.test` 会触发它，是预期的；正式站点的账号不能用这样的名字，上线前这一项不能有。
 - `dishes not for self ordering` 列出加料是预期的：数据包给每个加料商品都设了「不在顾客点餐的格子里显示」（`importer.py:198` 的 `self_order: False`，设计见 `data-pack.md`），顾客是在选菜的对话框里选加料。数据包里不需要为它设置什么，要是 WARN 里出现的不是加料，才要看。
 - 所以正式站点的菜单页要先想好：留下的那个菜品叫什么（它会真的存在于站点里，并在 `Default Menu` 里）；建议用一个一看就知道是占位的名字，导入数据包后把 `Default Menu` 停用（或按 B 表的办法清理）。
+
+**已知问题：POS Profile 上的「Receipt Printer」栏在折叠区块里（2026-11-23，临时说明）**
+
+- **现象**：POS Profile 的表单里，「Printer Info」区块里只有旧的「プリンター設定」表格和「QZ Print」勾选框，**找不到「Receipt Printer」栏**，页面上搜 Receipt、レシート、領収也搜不到。
+- **原因**（读 Frappe 的 `meta.py` 的排序，并在 `ury.localhost` 上读了实际字段顺序）：`custom_receipt_printer` 和「URY pos restrictions」区块（`section_break_tjhrm`）的 `insert_after` **都是 `qz_host`**。Frappe 把后者后面那一长串字段都插在各自前一个字段的紧后面，于是把 `custom_receipt_printer` 一路挤到整串字段的末尾，落在可折叠的「**Multiple Cashier Configuration**」区块里，紧跟「Enable Multiple Cashier」。可折叠的区块默认是折叠的，内容隐藏，所以搜不到。它**没有**显示条件（`depends_on` 为空），**不需要**勾 QZ Print。每个用同一份 fixture 的站点都一样。（`drill.localhost` 上的字段顺序没有用脚本读过，是根据 dev 站点和相同的 fixture 推断的；字段本身和值在 `drill.localhost` 上都读到了。）
+- **办法一（界面）**：打开 POS Profile，往下拉到「**Multiple Cashier Configuration**」的标题，**点一下展开**，选「Receipt Printer」，保存。
+- **办法二（命令）**，要先有 URY Receipt Printer 的记录（Link 会校验）。日文名用 `\u` 转义写，避免终端乱码（`\u30ec\u30b8` 是「レジ」，`\u7df4\u7fd2\u5e97` 是「練習店」，`bench execute` 的 `--kwargs` 能识别，在 `ury.localhost` 上用只读的 `get_value` 试过）：
+
+        # 设置（写：POS Profile 的一个字段；命令跑完自动提交）
+        dc exec backend bench --site drill.localhost execute frappe.client.set_value --kwargs '{"doctype":"POS Profile","name":"\u7df4\u7fd2\u5e97","fieldname":"custom_receipt_printer","value":"\u30ec\u30b8"}'
+        # 读回（只读）
+        dc exec backend bench --site drill.localhost execute frappe.client.get_value --kwargs '{"doctype":"POS Profile","filters":"\u7df4\u7fd2\u5e97","fieldname":"custom_receipt_printer"}'
+
+  `set_value` 的最后是 `doc.save()`（读 `frappe/client.py`），和界面上点 Save 走同一条路：ERPNext 的校验和 URY 的 `validate` 钩子（`ury_pos_profile.py`）都会运行。**差别：** ① **用命令设置，看不到登録番号的橙色提示**（Company 的 Tax ID 不是 T 加 13 位数字时，界面保存会弹「Company … has no valid invoice registration number」，命令里这条消息不会出现在终端；校验失败的错误仍会显示）；② 命令会把整个 POS Profile 打印出来（很长，没有密码）。
+- **验证过的**：在 `drill.localhost` 上用办法二设置后，读回是「レジ」，`deploy_check` 的 `receipt printer` 变成 OK（这个检查只验证设置本身，不连打印机）。
+- **要修的**：把字段排回「Printer Info」，见 `launch-plan.md` 第 25 项。
 
 **正式站点建站时的顺序（现在能确定的部分）：** 1 第 1 页按 A 表；2 Branch Details 填真实的分店名（和数据包「店舗」页同一拼写）；3 公司名就是餐厅名，写数据包前先记下来；4 Rooms / Tables / Menu / Payments 按 A 表（保持默认，或先在别的站点试过 B 表再用）；5 Staff Accounts 清空（账号由数据包创建）；6 做完读回时区、语言、国家、分店、餐厅，再备份一次并检查 `encryption_key`（3.4）。
 

@@ -532,6 +532,8 @@ Tunnel → Public Hostname → 添加：
 
 **硬盘读数（对基线）：** Integrity Errors 7（基线 7，没变）；Unsafe Shutdowns 基线 46，排查期间在 GRUB 里输 `reboot` 使它增加到 48，这几次是我们自己造成的，**不是换盘理由**，也不是断电（`operations.md` 3.1）。
 
+**BIOS 设置记录（Dell Inspiron 3593，BIOS 1.30.0，2026-11-22）：** Wake on AC = **ON**；TPM 2.0 Security = **关闭**；Secure Boot = **开启**；USB Wake Support = **关闭**。BIOS 升级、恢复出厂设置、换硬件之后要重新检查这四项（`operations.md` 第 4 节）。Wake on AC 的实测：`sudo poweroff` 完全关机，拔掉电源线 10 秒再插回，**不碰电源键，机器自己开机并进入系统**（**初步测试：电池还在，只拔了电源线**；电池耗尽之后再来电要到店里带 UPS 测，`launch-plan.md` 第 18 项）。
+
 **教训：**
 
 1. **升级内核之后，不要急着断定是升级造成的。** 间歇性、和时间有关的问题要**多次复现**再下结论；这次最初以为是"这次 `apt upgrade` 把启动弄坏了"，后来发现缺陷报告早就存在。

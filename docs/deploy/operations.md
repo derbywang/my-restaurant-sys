@@ -192,7 +192,7 @@ scheduler 是否在跑、Error Log、未执行的补丁，都由 `deploy_check` 
 2. **重启之前**：`df -h /boot`（空间够）、`ls /boot`（看有几套内核）、确认最近一份备份是好的（`backup.sh` 的记录）、**Ubuntu Live USB 在手边**（`server-setup.md` 8.5）。
 3. **升级内核、GRUB（`grub*`）、shim、systemd 或 BIOS 之后**：重启，**不碰键盘**，3 分钟内 SSH 要连得上、`docker ps` 里服务都在；**软重启一次、冷启动（`sudo poweroff` 再按电源键）两次**，三次都一次成功才算完。其中任何一次卡在 GRUB：先别重试，按 `server-setup.md` 8.5 处理（在 `grub>` 里别输 `reboot`，先拍照；`Esc` 回菜单选 Ubuntu 可以先进系统）。
 4. 重启后的只读检查：`uptime`、`ls /var/run/reboot-required` 已不存在、`ip -br addr`（**地址有没有变**）、`systemctl --failed`、`ufw status`、`docker --version`。
-5. **BIOS 里 TPM 2.0 Security 要保持关闭**（这台 Dell Inspiron 3593，`server-setup.md` 8.5）。BIOS 升级、恢复出厂设置、换硬件之后，这一项可能被改回，要重新检查，并重新做第 3 条。
+5. **BIOS 设置要保持**（这台 Dell Inspiron 3593，`server-setup.md` 8.5）：**Wake on AC = ON**（来电自动开机）、**TPM 2.0 Security = 关闭**、Secure Boot = 开启、USB Wake Support = 关闭。BIOS 升级、恢复出厂设置、换硬件之后，这几项可能被改回，要重新检查（**Wake on AC 被改回的话，断电后机器不会自己起来**），并重新做第 3 条；Wake on AC 还要再做一次「`sudo poweroff`，拔电源线 10 秒，插回，不碰电源键」的测试。
 6. 在 GRUB 里输 `reboot` 会让 Unsafe Shutdowns 增加 1，健康检查会为此发一封邮件（3.1）；这是预期的，不是换盘的理由。
 
 ### 更新失败时

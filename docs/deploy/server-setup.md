@@ -476,13 +476,70 @@ Tunnel → Public Hostname → 添加：
 
 ### 8.3 服务器现在的状态（2026-11-21，第 2 批之后）
 
-- 时区 `Asia/Tokyo`；系统已更新并重启过，没有待重启项。
+- 时区 `Asia/Tokyo`；11/21 做了 `apt upgrade`（45 个包，含 systemd、netplan、cloud-init、snapd、docker-buildx-plugin 等）并重启；内核 6.8.0-151（之前已由自动安全更新装好），没有待重启项，`ssh.socket` 和 `docker` 都是 `active`，没有失败的服务；`/boot` 用了 17%，`/` 用了 6%。
+- 启动：**升级后第一次重启起每次都卡在 GRUB，BIOS 里关闭 TPM 2.0 Security 后解决**，见 8.5。
 - ufw 启用：默认拒绝入站，只放行店内网段的 22/tcp。
 - SSH：默认配置（密码登录仍然开着），`ssh.socket` 按需启动。**还没配密钥。**
 - 合盖已显式设为 `ignore`（`ury-lid.conf`）。**还没有 `mask` 休眠 / 挂起的 target**（1.2 的第二行），**也没有设 `consoleblank`**。
 - Docker 和工具已装，**业务容器还没有起**（2 节之后）。
-- 网络：有线网卡用的是 DHCP 分配的地址（家里的 Mesh 路由器做不了预留）；这次重启后没有变，但**不保证**，见 1.1 和 `operations.md`。
+- 网络：有线网卡用的是 DHCP 分配的地址（家里的 Mesh 路由器做不了预留）；**11/21 的 apt 升级重启后，地址最后一段从 .187 变成了 .186**（没有做过任何网络设置），所以到店不预留就一定会变，见 1.1、`operations.md` 和 `launch-plan.md` 第 17 项。
+
+### 8.3.1 第 3a 批（只读检查，2026-11-21）：无需操作
+
+| 项 | 结果 | 结论 |
+|---|---|---|
+| `unattended-upgrades` | 已安装，`enabled` / `active` | 已完成，不需要 `apt install` |
+| `Automatic-Reboot` | `"false"`（默认） | 已完成：不自动重启，需要重启的更新闭店后手工重启 |
+| `20auto-upgrades` | 两行都是 `"1"`（每天更新软件包列表、每天装自动更新） | 已完成 |
+| 自动更新的来源（`Allowed-Origins`） | Ubuntu `noble`、`noble-security` 和 ESM 安全源，**不含 `noble-updates`，也不含 Docker 的软件源** | 符合"只装安全更新"；Docker 的版本不会被自动更新改动 |
+| `vm.swappiness` | 已是 `10`，`/etc/sysctl.d/99-ury.conf` 在 11/19 就建好了 | 已完成，不需要再写 |
+| 休眠 target | **不 `mask`**（合盖已显式 `ignore`，见 8.2） | 不做 |
+| 正在运行的 apt | 没有 | — |
+
+所以 3a **没有剩下的写操作**。
+
+### 8.5 升级之后每次重启都卡在 GRUB（2026-11-21，已处理）
+
+**一句话：** 11/21 做完 `apt upgrade` 并重启之后，每次重启（`sudo reboot`，或 `poweroff` 后冷启动）的**第一次启动**都卡在 GRUB；在 `grub>` 里停留一会儿再回到菜单，或者输 `reboot` 再起一次，第二次才能进系统。在 BIOS 里关闭 TPM 2.0 Security 之后，连续 20 次都一次进系统。**店里要求断电后重新通电能自己启动，所以这个问题不处理就不能开店。**
+
+**机器：** Dell Inspiron 3593（笔记本），BIOS 1.30.0（2024-03-07），Ubuntu 24.04，GRUB 2.12，Secure Boot 开启，`/boot` 是单独的 ext4 分区（`/dev/nvme0n1p2`），根分区是普通 LVM（不加密）。
+
+**现象：**
+
+- 第一次启动：默认的 Ubuntu 项报 `error: you need to load the kernel first`；`Advanced options` 报 `error: command failed`；屏幕上先出十几行 `error: command failed.`，最后一行是 `error: you need to load the kernel first.`，然后 `Press any key to continue...`。
+- 在 `grub>` 提示符下：`ls (hd0,gpt2)/` 能列出 139、149、151 三套内核的文件，`echo`、`lsmod` 正常；`set root=(hd0,gpt2)`、`linux ...`、`cat`、`true`、`rmmod tpm` 都报 `error: command failed.`。**`true` 失败而 `echo`、`ls`、`lsmod` 正常，我们解释不了。**
+- **故障是暂时的**：在 `grub>` 停留一会儿，按 `Esc` 回到菜单，选默认的 Ubuntu，就能直接进系统（不需要 `reboot`）；在 `grub>` 里输 `reboot` 后第二次启动也正常。
+- 内核文件没有坏（三套都齐全，同一个 151 第二次就能启动）；硬盘 SMART 通过，Critical Warning 0，Percentage Used 4%，Integrity Errors 没变（7）。
+
+**已知缺陷：** Launchpad [#1883785](https://bugs.launchpad.net/bugs/1883785)（Dell Inspiron 3593 间歇性启动失败）：症状相同，那边怀疑 GRUB 的 TPM 模块，有人在 `grub>` 里 `rmmod tpm` 或在 `/etc/grub.d` 加脚本绕过。那份报告是 Ubuntu 20.04 / GRUB 2.04，我们是 24.04 / GRUB 2.12，版本不同，**没有找到"已修复"的确认**。
+
+**我们验证过的：**
+
+| 验证 | 结果 |
+|---|---|
+| 故障状态下在 `grub>` 里 `rmmod tpm` | **被拒绝**（`error: command failed.`）。所以"在 `grub.cfg` 开头自动加 `rmmod tpm`"的方案（`/etc/grub.d/00_a_notpm`）**作废，没有实施** |
+| 故障状态下 `Esc` 回菜单，选 Ubuntu | 能进系统（故障是暂时的） |
+| BIOS 里关闭 TPM 2.0 Security 之后的 20 次启动（软重启和冷启动混合，不碰键盘） | **20 次全部一次进入系统**，没有再卡在 GRUB |
+
+**没有验证过的（不要写成结论）：**
+
+- **根因。** "TPM（固件 TPM，Intel PTT）在开机后一小段时间还没准备好，GRUB 的 `tpm` 模块这时出错"只是**推断**。没有任何 TPM 相关的报错文字（全是笼统的 `command failed`）；`lsmod` 上半部分滚出屏幕，没看到 `tpm`，但不能确定它不存在；没有量过"多少秒后恢复"。关闭 TPM 之后好了，说明 TPM 这条线**很可能**相关，但不能证明机制。
+- 为什么 11/19～11/21 13:44 之间的两次重启正常，而 apt 升级之后的第一次重启起每次都失败。**我们没有证据说是这次升级造成的**（内核 151 早已装好；缺陷报告说是间歇性）。
+- **"关机过夜（至少 8 小时）后冷启动"没有测**，也没有测"真实断电再通电"。这两项在店里的新环境才能测，见 `launch-plan.md` 第 18 项。
+- 关闭 TPM 之后，别的 BIOS 或系统更新会不会让问题再出现。
+
+**处理方式：** BIOS（Dell）→ Security → 关闭 **TPM 2.0 Security**（只改这一项，**不要点 Clear**）。可逆。我们不用 TPM 做磁盘加密，也不做度量启动，所以没有功能损失。关闭之后实测：`/dev/tpm*` 不存在；内核日志有 `No TPM chip found, activating TPM-bypass!`；`mokutil --sb-state` 应仍是 `SecureBoot enabled`（要核对）。
+
+**硬盘读数（对基线）：** Integrity Errors 7（基线 7，没变）；Unsafe Shutdowns 基线 46，排查期间在 GRUB 里输 `reboot` 使它增加到 48，这几次是我们自己造成的，**不是换盘理由**，也不是断电（`operations.md` 3.1）。
+
+**教训：**
+
+1. **升级内核之后，不要急着断定是升级造成的。** 间歇性、和时间有关的问题要**多次复现**再下结论；这次最初以为是"这次 `apt upgrade` 把启动弄坏了"，后来发现缺陷报告早就存在。
+2. **重启前先确认退路：** `df -h /boot` 空间够；`ls /boot` 看有几套内核；备份是好的；**准备好 Ubuntu Live USB**；记得 `grub>` 里怎么手工引导。
+3. **升级后的重启要在服务器本机的键盘和屏幕前做，不要只靠 SSH**：卡在 GRUB 时 SSH 连不上。
+4. **一次只改一件事**，不然不知道是哪一件起了作用（这次先只关 TPM，不同时升 BIOS 或改别的启动设置）。
+5. 不要把"在 `grub>` 里输 `reboot` 再起一次"当成处理方法：它每次都会让 Unsafe Shutdowns 增加（并触发邮件）。
 
 ### 8.4 还没做的（第 3 批起）
 
-SSH 密钥登录（测通后再决定是否关闭密码登录）、`mask` 休眠 target、`consoleblank`、`vm.swappiness=10`、自动安全更新（`unattended-upgrades`，不自动重启）、取代码、构建镜像、`.env`、起容器、建站点。每一步写数据、改网络、删文件的，先列出清单并得到确认。
+SSH 密钥登录（测通后再决定是否关闭密码登录）、取代码、构建镜像、`.env`（`LAN_IP` 要写**当时**的地址，用 `ip -br addr` 现查，不要沿用旧的）、起容器、建站点。（`vm.swappiness`、自动安全更新已经就绪，见 8.3.1；休眠 target 不 `mask`；`consoleblank` 暂不设。）每一步写数据、改网络、删文件的，先列出清单并得到确认。

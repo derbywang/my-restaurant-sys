@@ -247,7 +247,7 @@ CPU 是 Intel Core i5（具体型号待告知，1.0 节 ⑤ 第 6 步的输出�
 - **`LAN_IP` 是这台服务器当时在店内网络里的地址，不写进文档和提交**（公开仓库，第 0 节）；地址变了要重写（`health.sh` 会发现不一致）。
 - 检查（密码和地址被遮住，可以贴出来）：
 
-      stat -c '%a %U' .env; grep -c '^DB_PASSWORD=[0-9a-f]\{48\}$' .env; grep -c '^LAN_IP=192\.168\.' .env
+      stat -c '%a %U' .env; grep -c '^DB_PASSWORD=[0-9a-f]\{48\}$' .env; grep -c '^LAN_IP=[0-9]' .env
       sed -E 's/^(DB_PASSWORD|LAN_IP)=.*/\1=<hidden>/' .env | grep -vE '^#|^$'
 
   预期：`600 ury`、两个 `1`，其余项是你填的值。
@@ -317,16 +317,25 @@ CPU 是 Intel Core i5（具体型号待告知，1.0 节 ⑤ 第 6 步的输出�
 
 ### 3.1 新建【已读代码：命令；待服务器】
 
-    openssl rand -base64 18      # Administrator 的密码：存进密码管理器
-    dc exec backend bench new-site rehearsal.smst.internal \
+**密码一律交互输入，不写在命令行里**（命令行会进 shell 历史，容器里的进程参数也看得到）。需要把密码从密码管理器粘贴进去，所以要用能粘贴的终端：Windows PowerShell 里 `ssh -t -i $env:USERPROFILE\.ssh\ury_server ury@<服务器地址>`，进去后**在 tmux 里运行**（SSH 断了命令也不会中断）：
+
+    tmux new -s site          # 断线后用 tmux attach -t site 回来；没有 tmux 就先 sudo apt install tmux
+    cd /opt/ury/frappe_docker
+    dc exec backend bench new-site drill.localhost \
         --mariadb-user-host-login-scope='%' \
-        --db-root-username root --db-root-password "$(grep ^DB_PASSWORD= /opt/ury/frappe_docker/.env | cut -d= -f2-)" \
-        --admin-password '<上面的密码>' \
+        --db-root-username root \
         --install-app erpnext --install-app hrms --install-app ury
 
-- 这条命令里有 Administrator 的密码，会进 shell 历史：做完 `history -d <行号>`，或者不带 `--admin-password`，让它交互地问。
+| 提示 | 填什么 |
+|---|---|
+| `MySQL root password:` | 数据库 root 密码，**就是 `.env` 里的 `DB_PASSWORD`**（2.5 生成的那串，已存进密码管理器），粘贴，屏幕不回显 |
+| `Set Administrator password:` 和 `Re-enter Administrator password:` | 当场想一个，**同时存进密码管理器**，输入两次，不回显 |
+
+- 站点名必须和 `.env` 的 `ACTIVE_SITE` 完全一样（nginx 按它找站点目录）；排练站点用 `rehearsal.smst.internal` 时，`.env` 的 `ACTIVE_SITE` 也要是它。
+- **不要**写 `--db-root-password "$(grep ^DB_PASSWORD= … .env …)"`：这样密码会出现在容器的进程参数里。也不要写 `--admin-password`。
+- 交互提示的行为来自 Frappe 源码（`frappe/database/mariadb/setup_db.py` 的 `getpass`、`frappe/utils/install.py` 的 `get_admin_password`）【2026-11-22 读代码；服务器上第一次运行时核对】。
 - 安装 ury 时 `after_install` 分步执行，哪一步出错会写明（`ury/install.py`）。
-- 两个站点的 `encryption_key` **各不相同**（`sites/<站点>/site_config.json`），它是解开站点里所有加密值（二维码密钥等）的钥匙：**随备份成套保管**，不单独拷来拷去（`launch-plan.md` 2.6）。
+- 两个站点的 `encryption_key` **各不相同**，它是解开站点里所有加密值（二维码密钥等）的钥匙：**随备份成套保管**，不单独拷来拷去（`launch-plan.md` 2.6）。**但新建的站点一开始没有它**（2026-11-22 实测更正）：Frappe 在第一次保存「密码类型」的值时才生成并写进 `sites/<站点>/site_config.json`（`frappe/utils/password.py` 的 `get_encryption_key`），所以空站点的配置里只有 `db_name`、`db_password`、`db_type` 和你设的 `allow_tests`。见 3.4。
 
 **排练站点的公司名带「（練習）」（2026-11-16 确认）**：12/1 建排练站点、走设置向导时，公司名填「三友寿司（練習）」（正式站点填正式的公司名）。这样画面、小票和报表上一眼能看出是练习用的，不会把 `http://ury.lan:8081`（切换后的排练站点）当成真的账。**分店名、餐厅名、Profile 名两个站点必须相同**（数据包和二维码按这些名字找），只有公司名不同。【待服务器：公司名在哪些画面和小票上显示，建好后看一遍】
 
@@ -341,18 +350,106 @@ CPU 是 Intel Core i5（具体型号待告知，1.0 节 ⑤ 第 6 步的输出�
 
 ### 3.3 然后
 
-1. 浏览器打开站点（在用的站点 `http://ury.lan`，另一个站点 `http://ury.lan:8081`），用 Administrator 登录，走设置向导；
+1. 浏览器打开站点（店里：在用的站点 `http://ury.lan`，另一个站点 `http://ury.lan:8081`；**演练时在 Windows 电脑上用 SSH 端口转发**，见下），用 Administrator 登录，走设置向导；
 2. 按 **`site-import.md`** 导入数据（它的"步骤 1"就接在这里；文中的 `bench --site …` 在服务器上写成 `dc exec backend bench --site …`，要交互输入的命令用 `dc exec -it backend …`）；
 3. QZ Tray、打印机、钱箱按设计 9.5 做实机设置。
 
-**数据包的文件在容器里要看得到**：`/home/frappe/pack` 在主机上，容器里没有。用 `docker cp` 拷进去，用完删掉：
+**演练时在 Windows 电脑上看站点（SSH 端口转发）**【已读代码；浏览器部分待服务器】：服务器的 80 口只发布在店里网络和服务器自己（`127.0.0.1`），不对外开；演练时把它转到 Windows 电脑的 8080：
 
-    docker cp /home/frappe/pack "$(dc ps -q backend)":/tmp/pack
-    dc exec -it backend bench --site <站点> ury-datapack /tmp/pack/shop.xlsx --ordering /tmp/pack/ordering.json --ask-qr-secret
-    ...
-    dc exec backend rm -rf /tmp/pack
+    ssh -N -L 8080:127.0.0.1:80 -i $env:USERPROFILE\.ssh\ury_server ury@<服务器地址>
+
+- 输入密钥的密码后窗口停着没有输出，**这是正常的**；不要关，用完按 Ctrl+C。只在你的电脑上临时开 8080，不改服务器；提示 `address already in use` 就换 `8088`（网址里也改）。
+- 浏览器打开 `http://drill.localhost:8080`（站点名是什么就用什么）。Chrome、Edge、Firefox 把 `*.localhost` 直接当回环地址，**不用改 hosts**。
+- 为什么能行：nginx 只有一个 `server` 块，匹配 Host 时不看端口，而且给 Frappe 固定加 `X-Frappe-Site-Name: ${FRAPPE_SITE_NAME_HEADER}`（Frappe 优先用它；没有时 `get_site_name` 也会去掉端口）。实时推送（Socket.IO）走同一个口，不用另外转发 9000。
+- 站点还没建时应看到 404；建好后跳到登录页。打不开时试 `http://127.0.0.1:8080`，或把转发写成 `-L 127.0.0.1:8080:127.0.0.1:80`。
+
+**数据包的文件要先到服务器，再进容器**：服务器上登录的用户是 `ury`，导入命令在 `backend` 容器里执行，容器里看不到服务器的目录。路径是：Windows 电脑 → 服务器 `ury` 用户的目录 → 容器。
+
+    # 1 服务器上：建只有自己能读的目录
+    mkdir -m 700 ~/pack
+    # 2 Windows PowerShell：拷到服务器
+    scp -i $env:USERPROFILE\.ssh\ury_server .\shop.xlsx ury@<服务器地址>:pack/
+    # 3 服务器上：拷进容器（容器里的目录是 /home/frappe/pack，site-import.md 的命令用这个路径），并让容器里的 frappe 用户能读
+    docker cp ~/pack "$(dc ps -q backend)":/home/frappe/pack
+    dc exec -u root backend chown -R frappe:frappe /home/frappe/pack
+    dc exec backend ls -l /home/frappe/pack
+    # 4 容器里导入（交互输入的选项要 -it）
+    dc exec -it backend bench --site <站点> ury-datapack /home/frappe/pack/shop.xlsx --ask-qr-secret   # 先不带 --apply：看计划
+
+用完**两处都要删**（先问负责人再执行；文件里有账号名单，要覆盖后删除）：
+
+    dc exec backend sh -c 'find /home/frappe/pack -type f -exec shred -u {} + ; rm -rf /home/frappe/pack'
+    shred -u ~/pack/* && rmdir ~/pack
+    # Windows 电脑上的原文件另外自己处理（不放在仓库里，不放在云盘同步的目录里）
+
+`docker cp` 会把文件原样复制，容器重建后 `/home/frappe/pack` 会消失，但**不要指望它**，用完就按上面删。【待服务器：`docker cp` 之后文件的属主和权限、`shred` 在容器里是否可用（没有就用 `rm`）】
 
 初始密码文件写在容器里的 `sites/<站点>/private/`，取出来：`docker cp "$(dc ps -q backend)":/home/frappe/frappe-bench/sites/<站点>/private/initial-passwords-….txt .`，然后在容器里 `shred -u`。【待服务器：这几条在容器里的路径和权限】
+
+**演练站点上的初始密码文件（2026-11-22 定的做法）：** 导入只在第一次生成它（再次导入不再生成，所以**不要在用完之前删**）。演练要用这几个账号在浏览器里登录检查，所以**检查做完之后再删**。读出密码只显示在你自己的终端里（不发聊天、不进文档、不截图）：
+
+    dc exec backend sh -c 'cat sites/drill.localhost/private/initial-passwords-*.txt'      # 每行：邮箱、姓名、角色、初始密码（Tab 分隔）
+    # 复制进密码管理器之后，清屏并清掉 tmux 的回滚缓冲区：
+    clear; tmux clear-history
+
+只要某一个人的：`dc exec backend sh -c 'grep drill-cashier sites/drill.localhost/private/initial-passwords-*.txt'`。检查做完后：`dc exec backend sh -c 'shred -u sites/drill.localhost/private/initial-passwords-*.txt'`（`shred` 在容器里能不能用没验证过；不行就 `rm`）。这个文件**不要进备份**：`bench backup` 默认不含 private 文件，不要加 `--with-private-files`。
+
+### 3.4 站点刚建好时的备份：没有 `encryption_key` 是正常的（2026-11-22 实测）
+
+在 `drill.localhost` 上建好站点、做了 3.2 的设置后第一次 `bench backup`（`dc exec backend bench --site drill.localhost backup`）：
+
+| 看什么 | 结果 | 怎么判断 |
+|---|---|---|
+| 数据库备份 | `…-database.sql.gz` 约 1 MB，`gzip -t` 通过，里面 893 张 `CREATE TABLE` | 不是空的，也没有坏 |
+| 配置备份 `…-site_config_backup.json` | 只有 `db_name`、`db_password`、`db_type`、`allow_tests` 四项；站点自己的 `site_config.json` 也一样 | **新站点没有 `encryption_key` 是正常的**，不是备份丢了东西 |
+| 备份文件名里的时间 | 比日本时间早 3 小时 30 分（比 UTC 晚 5 小时 30 分，用的是印度时区） | 站点的时区还没设（Frappe 新站点的默认值），**设置向导把时区设成 `Asia/Tokyo` 之前，备份文件名里的时间不可信**；向导之后再做的备份才对 |
+
+**要记住的几件事：**
+
+1. **向导和导入数据之后，要再备份一次，并检查配置备份里有没有 `encryption_key`。** 判断：
+   - 配置备份里有 `encryption_key` → 正常；
+   - **库里已经有加密内容（`__Auth` 表里 `encrypted = 1` 的行，例如二维码密钥）却没有 `encryption_key` → 异常**，那些值解不开，不要往下走，先告诉负责人。
+   - `deploy_check` 的 `encryption key` 一项就是这样判断的：没有密钥又没有加密值是 WARN，有加密值没有密钥是 FAIL（`ury/ury/api/deploy_check.py`，不用改）。
+2. 备份用 `grep -c encryption_key <配置备份>` 数个数，**不要把文件内容显示出来**。
+3. **配置备份里有站点数据库的密码（`db_password`），有了 `encryption_key` 之后还有它**：不进仓库、不贴聊天、不发邮件；传到 R2 只走加密途径（`operations.md` 第 2 节：打成一个包，用密码管理器里的备份密码加密，**没加密的文件不离开服务器**）。
+4. 备份文件名里的时间，设了时区之后才可信。核对备份时间要看设置向导之后的那一次。
+5. **`operations.md` 第 2 节第 1 条、`launch-plan.md` 2.6 里写的"配置备份里有 `encryption_key`"，对"刚建好的新站点"不成立**（有了加密内容之后才成立）。这两处我先不改，等你看过再定。
+
+### 3.5 正式站点建站时的向导注意事项（2026-11-22，演练站点 `drill.localhost` 走了一遍）
+
+分三类写：**在演练站点上真正做过、看到结果的**；**读了代码、没有做过的**；**和预想不一样的**。正式站点建站前先读这一节。
+
+**A. 演练站点上验证过的**（浏览器里做的，结果从站点读回）
+
+| 项 | 做法和结果 |
+|---|---|
+| 第 1 页 | 语言「日本語」、国 Japan（时区、币种、会计年度自动填）、安装类型选最小（minimal）、**不开**「示例数据」。做完读回：时区 `Asia/Tokyo`、语言 `ja`、国家 `Japan` |
+| Branch Details | 分店名默认是空的，要自己填（演练填「練習店」）；登録番号留空可以通过；发票前缀保持 `INV-`；外卖应用的开关关闭。做完读回：Branch 只有一条「練習店」 |
+| 餐厅名 | **向导不让填，由公司名生成**（读代码 `business_setup.py` 的 `restaurant_name = default_company`，演练站点上读回：URY Restaurant 只有一条，名字就是公司名「<公司名>（練習）」，所属分店「練習店」）。**数据包「店舗」页的餐厅名要和它完全一致**（全角括号也一样） |
+| Rooms 页 | 默认值是房间「Main Dining」、桌子数 4；页面上没有删除按钮，也没写可以留空。**保持默认提交**，结果生成：房间 Main Dining、桌子 MD-01 到 MD-04（每张 4 座） |
+| Menu 页 | 默认有几个菜（Pizza、Burger 等）。**最后一行没有垃圾桶，删不到空**，所以向导**一定会**建一个菜品和一个叫 `Default Menu` 的菜单。演练站点上留下：菜品「練習品」（价格 100，分类 Beverages，种类「食品」）和 `Default Menu`；它们是餐厅的 `active_menu`，直到数据包导入把它换掉 |
+| Payments 页 | 向导生成了 4 种支付方式：現金、クレジットカード、PayPay、楽天ペイ（数据包不碰支付方式，不冲突） |
+| Staff Accounts 页 | 默认有一行 `cashier@example.com`（随机密码）。**三栏都清空后点 Launch，成功**。读回：站点上只有 Administrator 和 Guest，没有 `cashier@example.com`，**没有账号被建出来** |
+| 导入数据包（E 步） | 假数据包（虚构的名字，不进仓库）：先不带 `--apply` 看计划，确认后 `--apply`：`取り込みました`，新账号 3 个；导入后自动跑的 `deploy_check` 是 **0 failed, 6 warnings**。其中 `dishes without a kitchen` 是 OK，**没有**我原来预测的「練習品 has no kitchen」FAIL（原因见下）。已知的两条 WARN：`dishes not for self ordering` 列出 8 个加料；`test leftovers` 提示 `drill-*@example.test` 是测试账号（演练站点上预期） |
+
+**B. 只读了代码、没有在演练站点上做过的**（正式站点用之前先找地方试）
+
+| 项 | 代码里的情况 | 状态 |
+|---|---|---|
+| Rooms 页把默认房间**改名**成真实的第一个房间名，桌子数设 **0**（缩小时有确认框） | `RoomSection.tsx`、`ConfigureContext.tsx` 里有改名和 0 的处理，应该能避免留下 Main Dining 和 MD 桌子 | **没有试过**，也不知道提交时 0 张桌子行不行 |
+| Tables 页逐张删桌子 | 代码里有 `deleteTable` | 没有试过 |
+| 导入之后在 Desk 里删 MD-01 到 04 和 Main Dining | 要先把餐厅的 `default_room` 改成别的房间，否则链接检查会拒绝删除；`ury_table.py` 没有额外的删除钩子 | 没有试过；正式站点上桌子可能已有订单，**不要事后删** |
+| 停用 `Default Menu`（Desk 里 `enabled` 改 0），让演练站点上多余的一个菜单不再出现 | 不是为了消除 `deploy_check` 的 FAIL：见下面 A 表「导入数据包」一行，向导的菜品本来就有厨房，没有 FAIL。停用只是整理，**可做可不做** | 没有试过 |
+
+**C. 和预想不一样的**
+
+- 我原来以为 Menu 页能删到空、Payments 页只有「現金」、餐厅名可以自己定：都不对。菜单删不到空，支付方式默认是 4 种，餐厅名取自公司名。
+- **我原来预测导入后会有「練習品 has no kitchen」的 FAIL：错了。** 向导建的菜品放在细分类「料理・ドリンク」（`jp_tax.py` 的 `MENU_KIND_GROUPS`；「食品」只是它的上级分类，我当时把两者当成同一个），而向导同时建了生产单位「Kitchen - 分店名」，管的就是这三个细分类（`business_setup.py` 里的 `kitchen_groups`）。`items_without_kitchen` 是精确匹配，所以向导的菜品有厨房。**待决事项（正式站点）**：向导会建 `Kitchen - 分店名`（管「料理・ドリンク」「お酒」「物販・その他」三个细分类），数据包又建一个厨房（演练站点上是「練習厨房」），所以演练站点上有两个厨房；向导留下的菜品走前者，数据包的菜走后者。**正式站点要先决定厨房屏幕看哪一个，并核对菜品到底走哪个厨房**（见 `launch-plan.md` 第 21 项）。
+- **正式站点上线前，`test leftovers` 必须是 0**：它把名字含 `test` 或以 `@example.com` 结尾的启用账号当成测试账号（`deploy_check.py` 的 `_check_leftovers`）。演练站点的 `drill-*@example.test` 会触发它，是预期的；正式站点的账号不能用这样的名字，上线前这一项不能有。
+- `dishes not for self ordering` 列出加料是预期的：数据包给每个加料商品都设了「不在顾客点餐的格子里显示」（`importer.py:198` 的 `self_order: False`，设计见 `data-pack.md`），顾客是在选菜的对话框里选加料。数据包里不需要为它设置什么，要是 WARN 里出现的不是加料，才要看。
+- 所以正式站点的菜单页要先想好：留下的那个菜品叫什么（它会真的存在于站点里，并在 `Default Menu` 里）；建议用一个一看就知道是占位的名字，导入数据包后把 `Default Menu` 停用（或按 B 表的办法清理）。
+
+**正式站点建站时的顺序（现在能确定的部分）：** 1 第 1 页按 A 表；2 Branch Details 填真实的分店名（和数据包「店舗」页同一拼写）；3 公司名就是餐厅名，写数据包前先记下来；4 Rooms / Tables / Menu / Payments 按 A 表（保持默认，或先在别的站点试过 B 表再用）；5 Staff Accounts 清空（账号由数据包创建）；6 做完读回时区、语言、国家、分店、餐厅，再备份一次并检查 `encryption_key`（3.4）。
 
 ---
 
@@ -575,6 +672,18 @@ Tunnel → Public Hostname → 添加：
 | 实时推送设置（2.7） | `common_site_config.json` 里 `webserver_host` 是 `backend`，`webserver_port` 是 8000 |
 
 **踩到的两个小坑**（已写进 2.6）：`source ~/.bashrc` 和 `dc` 在同一行里，别名找不到；刚起来时 `curl` 返回 502，要等约一分钟。
+
+### 8.7 第 3d 批：建站点、站点设置、第一次备份（2026-11-22，`drill.localhost`）
+
+| 步 | 结果 |
+|---|---|
+| A 建站点 | 在 tmux 里运行，数据库 root 密码（`.env` 的 `DB_PASSWORD`）和 Administrator 密码都是交互输入；`list-apps` 是 frappe 15.125.0、erpnext 15.124.2、hrms 15.64.7、ury 3.0.0-beta.1；输出最后 10 行没有 `Traceback`，末尾有 `Scheduler is disabled` |
+| B1 `allow_tests` | 设为 0，已读回 |
+| B2 定时任务 | `enable-scheduler`，`scheduler status` 读回已启用 |
+| B3 `allow_error_traceback` | **推迟到设置向导之后做**（见 D 步） |
+| C 第一次备份 | 见 3.4：数据库约 1 MB、gzip 完整、893 张表；配置备份只有 4 项，**新站点没有 `encryption_key` 是正常的**；文件名时间在设时区之前不可信 |
+
+**更正：** 2026-11-22 前写的"站点配置里有 `encryption_key`"，对新站点不成立，有了加密内容才有。
 
 ### 8.4 还没做的（第 3 批起）
 

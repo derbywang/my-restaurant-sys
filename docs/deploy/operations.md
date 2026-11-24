@@ -68,30 +68,52 @@
        sudo install -m 600 /dev/null /etc/ury/backup-passphrase && sudo nano /etc/ury/backup-passphrase    # 粘贴，只有一行
 
    （无人值守的备份必须能读到它，所以服务器上有一份；服务器被偷时，小偷同时拿到了数据和密码，这一层保护的是 **R2 上的那一份**。）
-2. **R2**：Cloudflare 控制台 → R2 → 新建桶 `ury-backups`（地区选亚太）；R2 → Manage API Tokens → 新建，权限 **Object Read & Write，只限这个桶**；记下 Access Key ID、Secret Access Key 和账号的 S3 端点。免费额度 10 GB / 月【以 Cloudflare 的页面为准】；一套备份估计几 MB 到几十 MB【估计】。
-3. **rclone**（root 用）：`sudo rclone config` → 新建 remote，名字 `r2`，类型 `s3`，provider `Cloudflare`，填上一步的三个值。配置在 `/root/.config/rclone/rclone.conf`（600）。测试：`sudo rclone lsd r2:` 能看到桶。
+2. **R2**：Cloudflare 控制台 → R2 → 新建桶 `ury-backup`（**单数**；2026-11-23 演练时实际建的名字，此前文档写成了 `ury-backups`；地区选亚太）；R2 → Manage API Tokens → 新建**账户 API 令牌**，权限 **Object Read & Write，只限这个桶**；记下 Access Key ID、Secret Access Key 和**账户 ID**（R2 概览页「Account Details」里的 **32 位十六进制串，不是邮箱**；用邮箱拼 endpoint 会得到 curl 的 SSL 握手失败），S3 端点是 `https://<账户ID>.r2.cloudflarestorage.com`。免费额度 10 GB / 月【以 Cloudflare 的页面为准】；一套备份估计几 MB 到几十 MB【估计】。
+3. **rclone**（root 用）：remote 名字 `r2`，类型 `s3`，provider `Cloudflare`。配置在 `/root/.config/rclone/rclone.conf`（600）。**密钥不要写在命令行或用有回显的问答**：先 `sudo install -m 600 /dev/null /root/.config/rclone/rclone.conf`，再 `sudo nano` 粘贴下面的内容（`<…>` 用密码管理器里的值），存盘后 `clear; tmux clear-history`：
+
+       [r2]
+       type = s3
+       provider = Cloudflare
+       access_key_id = <访问密钥ID>
+       secret_access_key = <机密访问密钥>
+       endpoint = https://<账户ID>.r2.cloudflarestorage.com
+       region = auto
+       acl = private
+       no_check_bucket = true
+
+   **已验证（演练服务器，rclone v1.60.1，2026-11-23）：** 认 `provider = Cloudflare`；我们用的是上面这几项（`region = auto`、`acl = private`、`no_check_bucket = true`），成功了；**没有逐项去掉验证过是否都必需**；上传、列出、下载（内容比对一致）、删除都成功，说明「Object Read & Write」包含删除。测试用 `sudo rclone ls r2:ury-backup`。**不要用 `rclone lsd r2:`**：它列账户下所有桶，按令牌只对单个桶有权限推断不适用，**这条没有运行过，没有验证**。不要运行 `rclone config show`（会把密钥打在屏幕上）。
+4. 用 root 的 rclone（`sudo rclone …`）下载到 `/tmp` 的文件属于 root，`/tmp` 有 sticky 位，普通用户 `rm` 会被拒（Operation not permitted），要 `sudo rm`（已遇到）。
 
 ### 2.3 第一次手工跑【待服务器】
 
     sudo /opt/ury/app/deploy/backup.sh && cat /var/backups/ury/last-success
-    sudo ls -l /var/backups/ury/*/ && sudo rclone ls r2:ury-backups
+    sudo ls -l /var/backups/ury/*/ && sudo rclone ls r2:ury-backup
 
 ### 2.4 还原（12/8 还原演练；真出事时也是这几步）【已读代码：命令；待服务器】
 
 演练做法：**还原到一个新建的临时站点**，不动在用的站点。
 
-    # 1. 取一套备份（本机的，或从 R2：rclone copy r2:ury-backups/<站点>/<文件> .）并解密
+    # 1. 取一套备份（本机的，或从 R2：rclone copy r2:ury-backup/<站点>/<文件> .）并解密
     openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass file:/etc/ury/backup-passphrase \
         -in <时间>-<站点>.tar.enc | tar -x          # 得到 …-database.sql.gz 和 …-site_config_backup.json
     # 2. 建临时站点，把备份还原进去
-    dc exec backend bench new-site restore-test.smst.internal --db-root-username root --db-root-password <…> --admin-password <临时> --mariadb-user-host-login-scope='%'
+    dc exec backend bench new-site restore-test.smst.internal --db-root-username root --mariadb-user-host-login-scope='%'
     docker cp <…-database.sql.gz> "$(dc ps -q backend)":/tmp/
-    dc exec backend bench --site restore-test.smst.internal --force restore /tmp/<…-database.sql.gz> --db-root-username root --db-root-password <…>
+    dc exec backend bench --site restore-test.smst.internal --force restore /tmp/<…-database.sql.gz> --db-root-username root
     # 3. 把原站点的 encryption_key 放进临时站点（从 …-site_config_backup.json 里取）
     dc exec backend bench --site restore-test.smst.internal set-config encryption_key '<备份里的值>'
     dc exec backend bench --site restore-test.smst.internal migrate
 
 **确认**（缺一项，备份就不算可用）：① 把 `STAGING_SITE` 暂时指到它，`http://ury.lan:8081` 能登录、菜单和账号在；② `deploy_check` 的 `encryption key` 和 `self ordering profile` 没有 FAIL（密钥解得开，**已贴的二维码仍然有效**）；③ 用**密码管理器里**的备份密码（不是服务器上那份）在另一台电脑上解开一次 R2 上的文件。做完 `bench drop-site restore-test.smst.internal`（要先和你确认），把 `STAGING_SITE` 改回去。
+
+**演练时遇到的注意点（2026-11-24，`drill.localhost` 上用 `restore-test.localhost` 做了一遍，记录见 `server-setup.md` 8.11）：**
+
+- **密码一律在提示符处输入，命令行里不写 `--db-root-password`、`--admin-password`**（上面的命令已按这个改）。`new-site` 和 `restore` 都会问 MariaDB root 密码；**它就是 `/opt/ury/frappe_docker/.env` 里 `DB_PASSWORD=` 后面的那一串**（`server-setup.md` 2.5），**粘贴时不要带 `DB_PASSWORD=` 前缀**，容易复制错。`new-site` 还会问 Administrator 密码，临时站点想一个临时的即可。
+- **恢复后调度器是关的**：`new-site` 和 `restore` 之后站点的调度器是关闭的，`deploy_check` 会多一条 FAIL「scheduler and jobs」。**我们推断 `restore` 不会自己重新打开，要手动 `bench --site <站点> enable-scheduler`，这一点没有验证**；真出事时恢复正式站点，要核对调度器是开的（不开，定时任务、备份的自动清理都不会跑）。临时站点不用开。
+- **`deploy_check` 预期的差异**（`drill` 对比恢复站点）：只有两处：恢复站点多一条 FAIL「scheduler and jobs」（上一条的原因），多一条 WARN「backups: no backup file in the last 24 hours」（这个站点自己没有备份，正常）。其余检查项（含 `self ordering profile`、`realtime configuration`）一致。
+- **`drop-site` 会先自动做一次备份，并把站点文件夹移到容器里的 `/home/frappe/frappe-bench/archived/sites/`**，里面有**明文的数据库导出**。演练完要删，用 `dc exec -u root backend rm -r <归档目录>`（先 `ls` 看清是哪个目录，**不要删到别的站点的归档**）。
+- **看备份目录要 `sudo`**：`/var/backups/ury/<站点>/` 属于 root，权限 700，`sudo ls -l /var/backups/ury/<站点>/`。
+- **R2 上传时会看到一次 `NotImplemented`（HTTP 501），rclone 自动重试第二次成功**，日志里会有 ERROR 行，但 `backup.sh` 的退出码是 0、`last-success` 照常更新（原因未明，见 `server-setup.md` 8.10 和 8.11）。**所以不能用日志里有没有 ERROR 来判断备份是否失败，要看 `backup.sh` 的退出码和 `last-success`**。`health.sh` 现在就是按 `last-success` 的时间判断的（读代码），不要改成查日志；G-D 装上后要核对这一点（见 `server-setup.md` 8.4）。
 
 ---
 

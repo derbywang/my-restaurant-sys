@@ -792,7 +792,7 @@ Tunnel → Public Hostname → 添加：
 | 平板和收银台不用人管就能重新连上 | 现在没有设备，没试过；6.1 里的那一句"平板不用管"仍然是**推测** |
 | `cloudflared` | 还没装（第 5 节），重启后没有检查它 |
 | 连续多次重启的稳定性 | 只重启了一次 |
-| 重启后 `health.sh`、`stability_report.sh`、备份脚本是否自己按时跑 | 它们还没装（`/etc/ury/deploy.conf`、cron 都没建），放到 G-D 单独做 |
+| 重启后 `health.sh`、`stability_report.sh`、备份脚本是否自己按时跑 | 它们还没装（`/etc/ury/deploy.conf`、cron 都没建），放到 G-D 单独做。**G-D 装好后要核对：备份成功但日志里有 `NotImplemented` 的 ERROR 行时，`health.sh` 不会发「备份失败」或「备份过期」邮件**（读代码，它只看 `last-success` 的时间；不要改成查日志，见 `operations.md` 2.4 和 8.11） |
 | 站点在断网或路由器重启后的表现 | 没试 |
 
 ### 8.9 H 步：浏览器逐项检查（2026-11-23，`drill.localhost`；H1～H6 做完，H7 没做）
@@ -832,6 +832,67 @@ Tunnel → Public Hostname → 添加：
 - **长时间运行后会话过期的表现**（和上面的「無効なリクエスト」是同一个问题的一部分）。
 - **真实菜名的小票版面**：演练只有「練習」开头的假菜名。
 - 百分比折扣在报表里怎么体现：没查清。
+
+### 8.10 F 步第一段：R2 配置和小文件读写测试（2026-11-23，`drill.localhost` 所在的服务器）
+
+只做了 R2 的配置和读写测试。**没有跑 `backup.sh`，没有恢复演练**（那是第二段）。
+
+**已验证的：**
+
+| 项 | 结果 |
+|---|---|
+| 桶名 | 实际是 **`ury-backup`**（单数）。此前 `operations.md`、`ury-deploy.conf.example` 写的是 `ury-backups`，已统一改成 `ury-backup`（`deploy/test.sh` 用自己的 `r2:bucket`，不读示例文件，所以不受影响） |
+| rclone | 服务器自带 **v1.60.1**，认 `provider = Cloudflare`；`rclone.conf` 里我们用的是 `region = auto`、`acl = private`、`no_check_bucket = true`，成功了；**没有逐项去掉验证过是否都必需**（配置内容见 `operations.md` 2.2） |
+| 令牌 | 账户 API 令牌，权限 Object Read & Write，只对这个桶；**上传、列出、下载（内容比对一致）、删除（`deletefile`）都成功**，说明这个权限包含删除 |
+| 账户 ID | 是 R2 概览页「Account Details」里的 **32 位十六进制串，不是邮箱**。用邮箱拼 endpoint 会得到 curl 的 SSL 握手失败 |
+| 网络 | `curl https://<账户ID>.r2.cloudflarestorage.com` 返回 **400**，说明通 |
+| `/tmp` 里的文件 | `sudo rclone` 下载到 `/tmp` 的文件属于 root，`/tmp` 有 sticky 位，普通用户 `rm` 被拒（Operation not permitted），要 `sudo rm` |
+| 测试用的命令 | 列出用 `sudo rclone ls r2:ury-backup`（验证过） |
+
+**没有验证、按推断写的：**
+
+- **`rclone lsd r2:` 不适用于只对单个桶有权限的令牌**：这是按令牌权限推断的，**这次没有运行过 `lsd`**。文档里已改成用 `rclone ls r2:ury-backup`。
+
+**观察到、原因不明：**
+
+- 第一次上传（`rclone copyto`，v1.60.1）**第 1 次尝试报 `NotImplemented`（HTTP 501），第 2 次重试成功**；之后的下载和删除没有再出现。**原因没有查。** 猜测是老版本 rclone 第一次用了 R2 不支持的请求，**这只是猜测**。**待观察：F 做完后看是否需要升级 rclone。**
+
+**没有做的（F 第二段）：** `backup.sh` 在这台服务器上的实际运行、口令文件 `/etc/ury/backup-passphrase` 和 `/etc/ury/deploy.conf`、从 R2 下载后在临时站点上恢复、R2 桶的 90 天规则。
+
+**第二段的一处更正（命令表里的"清理容器里的临时文件"）：** `docker cp` 放进容器的文件属于 root，容器里的默认用户删不掉，要写成
+
+    dc exec -u root backend rm /tmp/<文件名>
+
+**这条是按 sticky 位推断的，没有验证。**
+
+### 8.11 F 步第二段：R2 备份与恢复演练（2026-11-24，`drill.localhost`；临时站点 `restore-test.localhost`）
+
+**实测的：**
+
+| 项 | 结果 |
+|---|---|
+| 备份 | `sudo /opt/ury/app/deploy/backup.sh`：退出码 0，约 3 秒，生成 `/var/backups/ury/drill.localhost/20261124_145241-drill_localhost.tar.enc`，1228832 字节 |
+| 上传 R2 | **第 1 次尝试返回 `NotImplemented`（HTTP 501），rclone 自动重试，第 2 次成功。** 两次运行（加上 8.10 的手动上传测试）都是这样 |
+| R2 上的文件 | `sha256` 与本地相同；用 `/etc/ury/backup-passphrase` 解密成功，里面是 `…-database.sql.gz` 和 `…-site_config_backup.json` 两个文件 |
+| 恢复到临时站点 | `restore-test.localhost`：`list-apps` 有 frappe、erpnext、hrms、ury；`migrate` 没有报错；Branch 1、URY Table 10、`drill-` 开头的用户 3，与备份前一致 |
+| `deploy_check`（drill 对比恢复站点） | **只有两处差异：** 恢复站点多一条 FAIL「scheduler and jobs」，多一条 WARN「backups: no backup file in the last 24 hours」（这个站点自己没有备份，正常）。其余检查项（含 `self ordering profile`、`realtime configuration`）一致 |
+| `drop-site` | 会**先自动备份，并把站点移到容器里的 `/home/frappe/frappe-bench/archived/sites/`**，里面有明文的数据库导出；已用 `dc exec -u root backend rm -r …` 删掉 |
+| 目录权限 | `/var/backups/ury/<站点>/` 是 root 的 700，看目录要 `sudo ls` |
+| 数据库 root 密码 | 新建站点和恢复站点都要输入，**就是 `/opt/ury/frappe_docker/.env` 里 `DB_PASSWORD=` 后面的值**（48 位十六进制，`2.5` 节生成）。提示符处粘贴，**不带 `DB_PASSWORD=` 前缀**，容易复制错 |
+
+**推测、未验证：**
+
+- **501 的原因**：推测是服务器上的 rclone 1.60.1 较旧，**这只是推测，没有验证**。F 做完后看是否需要升级 rclone（见 8.10）。
+- **恢复后的调度器**：恢复站点多出的 FAIL「scheduler and jobs」，原因是 `new-site` 和 `restore` 之后调度器是关的；**推断 `restore` 不会自动重新打开，要手动 `bench --site <站点> enable-scheduler`，这一点没有验证**（临时站点没有去开它）。
+- 备份文件名里的时间（`20261124_145241`）是站点时区的时间，站点时区已是 `Asia/Tokyo`（8.8），我没有再单独核对这一次。
+
+**没有证明的：**
+
+- **`encryption_key` 能不能随备份带回**：drill 站点还没有这个密钥（`deploy_check` 的 `encryption key` 仍是 WARN），所以这次恢复**没有演练到这一环**。
+- **在另一台机器（开发电脑）上，用密码管理器里的口令，从 R2 恢复**：还没做（`server-setup.md` 第 7 节第 2 步，下一项）。这一步才能证明"服务器没了，R2 里的东西也能用"。
+- `backup.sh` 由 cron 自动按时跑、备份失败时的邮件：还没装（G-D）。
+
+**对运维的几点（详细写在 `operations.md` 2.4）：** 密码都在提示符处输入；恢复后要核对调度器；归档目录里有明文数据库导出，要删；**不能用日志里有没有 ERROR 来判断备份失败**（501 重试会产生 ERROR 行，但退出码是 0），要看退出码和 `last-success`。
 
 ### 8.4 还没做的（第 3 批起）
 

@@ -14,7 +14,7 @@ SERVER_NAME=sanyu-server
 # --- backups
 BACKUP_DIR=/var/backups/ury                  # encrypted sets on this machine
 BACKUP_PASSPHRASE_FILE=/etc/ury/backup-passphrase   # chmod 600; the same value is in the password manager
-RCLONE_REMOTE=r2:ury-backups                 # the rclone remote (Cloudflare R2) and the bucket
+RCLONE_REMOTE=r2:ury-backup                  # the rclone remote (Cloudflare R2) and the bucket
 KEEP_LOCAL_DAYS=14
 KEEP_REMOTE_DAYS=90
 

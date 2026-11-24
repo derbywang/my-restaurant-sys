@@ -9,7 +9,7 @@ ACTIVE_SITE=rehearsal.smst.internal          # the one in service (deploy_check 
 # --- mail (msmtp is set up in /etc/msmtprc; docs/deploy/operations.md)
 MAIL_TO=owner@example.com
 MAIL_FROM=ury-server@example.com
-SERVER_NAME=sanyu-server
+SERVER_NAME=ury-server
 
 # --- backups
 BACKUP_DIR=/var/backups/ury                  # encrypted sets on this machine

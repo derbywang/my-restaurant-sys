@@ -31,6 +31,37 @@
     user <发信邮箱>
     password <应用专用密码>
 
+**其他 SMTP 服务（不是 Gmail）的写法**（占位符，真实值只在服务器终端的 nano 里输入）。按服务商给的端口二选一：
+
+587 端口（STARTTLS）：
+
+    defaults
+    auth on
+    tls on
+    tls_trust_file /etc/ssl/certs/ca-certificates.crt
+    account default
+    host <SMTP主机>
+    port 587
+    from <发信邮箱>
+    user <SMTP账号>               # 有的服务商是完整邮箱，有的是单独的用户名，按服务商的说明
+    password <SMTP密码或应用专用密码>
+
+465 端口（SSL/TLS，直接加密）：与上面相同，只有两处不同：`port 465`，并在 `tls on` 下面加一行 `tls_starttls off`。
+
+    defaults
+    auth on
+    tls on
+    tls_starttls off
+    tls_trust_file /etc/ssl/certs/ca-certificates.crt
+    account default
+    host <SMTP主机>
+    port 465
+    from <发信邮箱>
+    user <SMTP账号>
+    password <SMTP密码或应用专用密码>
+
+（Gmail 的 `user` 是完整邮箱，密码必须是「应用专用密码」，要先开两步验证；其他服务商的发信邮箱、账号和密码要求以服务商的说明为准。**`tls_starttls off` 对 465 端口是 msmtp 的写法（我读文档得知，没有在这台服务器上试过），我没有核对过任何一家的具体设置。**）
+
 测试：`printf 'Subject: test\n\nhello\n' | sudo msmtp <你的邮箱>`，收到才算好。
 
 ### 1.2 定时任务

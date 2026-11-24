@@ -158,7 +158,7 @@ CPU 是 Intel Core i5（具体型号待告知，1.0 节 ⑤ 第 6 步的输出�
       sudo ufw enable
 
   **注意：Docker 发布的端口不经过 ufw**（Docker 自己写 iptables 规则）。所以 80 和 8081 端口不是靠 ufw 限制的，而是 `compose.ury.yaml` 里**只发布在店内网卡的 IP 和 127.0.0.1 上**（`LAN_IP`）。路由器不做任何端口转发（`launch-plan.md` 2.6）。
-- **SSH**：只用密钥登录（`PasswordAuthentication no`），只从店内网络。
+- **SSH**：只用密钥登录（`PasswordAuthentication no`），只从店内网络。（演练服务器已关闭密码登录，做法和记录见 8.12。）
 
 ### 1.5 Docker 和工具【待服务器】
 
@@ -567,7 +567,7 @@ CPU 是 Intel Core i5（具体型号待告知，1.0 节 ⑤ 第 6 步的输出�
 
 ### 5.1 建 Tunnel，装 cloudflared
 
-1. Cloudflare 控制台 → Zero Trust → Networks → Tunnels → 新建（类型 Cloudflared），名字 `sanyu-shop`。
+1. Cloudflare 控制台 → Zero Trust → Networks → Tunnels → 新建（类型 Cloudflared），名字 `ury-shop`。
 2. 控制台给出一条安装命令（Debian / Ubuntu，64 位），在服务器上执行；它把 cloudflared 装成系统服务。**这条命令里有 Tunnel 的令牌：不要贴到任何地方**，执行后 `history -d`。
 3. 确认：`systemctl is-enabled cloudflared && systemctl is-active cloudflared`（开机自启、在运行）；控制台里 Tunnel 显示 Healthy。
 
@@ -889,11 +889,103 @@ Tunnel → Public Hostname → 添加：
 **没有证明的：**
 
 - **`encryption_key` 能不能随备份带回**：drill 站点还没有这个密钥（`deploy_check` 的 `encryption key` 仍是 WARN），所以这次恢复**没有演练到这一环**。
-- **在另一台机器（开发电脑）上，用密码管理器里的口令，从 R2 恢复**：还没做（`server-setup.md` 第 7 节第 2 步，下一项）。这一步才能证明"服务器没了，R2 里的东西也能用"。
+- **在另一台机器（开发电脑）上把数据库真的恢复成站点**：没有做（见下面「开发电脑上的下载和解密」，只做到下载、解密、校验导出文件）。
 - `backup.sh` 由 cron 自动按时跑、备份失败时的邮件：还没装（G-D）。
 
 **对运维的几点（详细写在 `operations.md` 2.4）：** 密码都在提示符处输入；恢复后要核对调度器；归档目录里有明文数据库导出，要删；**不能用日志里有没有 ERROR 来判断备份失败**（501 重试会产生 ERROR 行，但退出码是 0），要看退出码和 `last-success`。
 
+**开发电脑上的下载和解密（2026-11-24，实测；用密码管理器里的备份口令，不用服务器上的那份）**
+
+在开发电脑的 WSL 终端里做的。**下面的命令是按这次的做法整理的写法，不是逐字复制的终端记录。**
+
+| 项 | 结果 |
+|---|---|
+| 工具 | 开发电脑上没有 rclone，从 rclone 官网下载官方二进制（**v1.76.0**）到一个临时目录，不用 `sudo`；**没有校验签名**；没有 `unzip`，用 `python3` 的 `zipfile` 解压 |
+| R2 访问 | **没有写 rclone 配置文件**，用环境变量 `RCLONE_CONFIG_R2_*`；密钥用 `read -s` 输入，不回显 |
+| 列出 | `rclone lsl` 列出 R2 上的备份文件，**1228832 字节**，与服务器上的一致 |
+| 下载 | `rclone copy` 下载后，`sha256` 与服务器本地的相同。**下载没有出现 501**（501 只在服务器上传时出现）；**这不能说明新版 rclone 修好了上传，上传的 501 原因仍未知** |
+| 解密 | 用**密码管理器里的**备份口令解密成功。口令 40 位，服务器上的口令文件 41 字节，**推断多出的 1 字节是末尾换行**（`-pass file:` 只读第一行；在别处用环境变量或手输时，不能带换行） |
+| 解出的文件 | 数据库导出 1222545 字节，配置 113 字节，与服务器上的**完全一致**；`gunzip -t` 通过；里面有 893 张 `CREATE TABLE`；开头是 Frappe 的元数据头（frappe 15.125.0） |
+| 清理 | `unset` 了环境变量，`rm -r` 了临时目录，`env` 里没有残留的 `RCLONE_CONFIG` |
+
+**第一次输入 Secret Key 失败的经过：** 多带了 1 个字符（65 位，正常是 64 位），R2 返回 `SignatureDoesNotMatch`；用密码管理器的「复制」按钮重新复制后成功。**粘贴密钥后先看长度，不对就重新复制**（Access Key 32 位、Secret Key 64 位，**这是我们对 R2 令牌的印象，没有逐项核对官方说明**）：
+
+    echo "${#RCLONE_CONFIG_R2_SECRET_ACCESS_KEY}"      # 预期 64；不是就重新复制，不要往下做
+
+**`read -s` 会把粘贴的下一行当成输入，所以要把"read 那一行"和"后面的命令"分开，各粘贴一次**（写在一起，下一行的命令会被当成密钥读进去）：
+
+第一步，只粘贴这一行，然后在提示处粘贴密钥（不回显），回车：
+
+    read -s -p 'Secret Access Key: ' RCLONE_CONFIG_R2_SECRET_ACCESS_KEY; echo
+
+第二步，等上一步结束后，再粘贴下面这些（`<…>` 用密码管理器里的值；Access Key ID 同样用 `read -s` 先读进变量，此处略）：
+
+    export RCLONE_CONFIG_R2_SECRET_ACCESS_KEY
+    export RCLONE_CONFIG_R2_TYPE=s3 RCLONE_CONFIG_R2_PROVIDER=Cloudflare RCLONE_CONFIG_R2_REGION=auto RCLONE_CONFIG_R2_ACL=private RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true
+    export RCLONE_CONFIG_R2_ENDPOINT=https://<账户ID>.r2.cloudflarestorage.com
+    <临时目录>/rclone lsl r2:ury-backup/<站点>/
+    <临时目录>/rclone copy r2:ury-backup/<站点>/<文件> <本机目录>/
+
+收尾：`unset` 所有 `RCLONE_CONFIG_R2_*`，删掉临时目录，`env | grep RCLONE_CONFIG` 应当没有输出。
+
+**没有证明的（这一段）：**
+
+- **在开发电脑上把数据库真的恢复成站点**：没做，只做到下载、解密、校验导出文件。原因：开发电脑上有开发用的 bench，不想冒险。所以"另一台机器上恢复出能用的站点"这一环，**只证明了文件能取回、能解开、内容完整，没有证明能恢复**。
+- `encryption_key` 能否随备份带回（drill 上还没有）。
+- cron 自动备份和失败邮件（G-D）。
+
+### 8.12 I 步：关闭 SSH 密码登录（2026-11-24，演练服务器）
+
+**实测的：**
+
+| 项 | 结果 |
+|---|---|
+| 关之前的有效设置 | `passwordauthentication yes`、`pubkeyauthentication yes`、`kbdinteractiveauthentication no`、`permitrootlogin without-password`；`/etc/ssh/sshd_config.d/` 里只有 `50-cloud-init.conf`（内容是 `PasswordAuthentication yes`，27 字节）；`authorized_keys` 99 字节 |
+| 做法 | 新建 `/etc/ssh/sshd_config.d/00-ury-hardening.conf`，内容一行 `PasswordAuthentication no`，权限 600、属 root。**没有改 `50-cloud-init.conf`**（避免 cloud-init 重写它）。`sshd` 对重复的设置是**先读到的生效**，`00-` 排在 `50-` 前面；`sshd -T` 显示 `passwordauthentication no`，证明了这一点 |
+| 顺序 | ① 先在**第二个终端**验证密钥登录；② `sudo sshd -t` 检查语法；③ `sudo systemctl reload ssh`（**不会断开现有的会话**）；④ 在第二个终端验证两条：密钥登录输出 `KEY_LOGIN_OK`；密码登录**直接**返回 `Permission denied (publickey)`，不再问密码。**服务器这边的窗口全程不关**，用来回滚 |
+| 回滚 | `sudo rm /etc/ssh/sshd_config.d/00-ury-hardening.conf && sudo systemctl reload ssh` |
+
+**必须记住：**
+
+- **关了之后，只有那一把密钥能进服务器。** 管理者的电脑上那把 `ury_server` 密钥**有口令**（`ssh` 会问 `Enter passphrase for key`），口令存在密码管理器里。**密钥文件和口令都要备份**（备份到不同的地方），密钥**只放在管理者的电脑上**，不放服务器、不放仓库、不发给别人。丢了密钥或忘了口令，就进不了服务器的 SSH。
+
+**没有证明的：**
+
+- **在服务器现场用键盘和显示器直接登录是否可用**：没有回答。按 `sshd` 配置的作用范围，这个设置只管 SSH，本机登录走的是系统自己的登录，不受影响，**这是推断，没有试过**。如果密钥丢了，这是唯一的补救办法，所以上线前要在服务器旁试一次。
+- **重启服务器后配置仍然生效**：还没重启过，没有验证（文件在 `sshd_config.d/` 里，按理重启后仍被读取，**这是推断**）。
+
+### 8.13 G-D 步骤表（健康检查、定时任务、失败邮件、备份定时）【待做，2026-11-24 写，没有在服务器上跑过】
+
+依据：`deploy/health.sh`、`backup.sh`、`lib.sh`、`ury-deploy.conf.example`、`operations.md` 第 1 节。**所有输出都是读代码得出的预期，不是实测。** 时间是估计。**所有真实值（邮箱、SMTP 的账号和应用专用密码）只在服务器终端里输入，不进仓库、命令行参数、聊天。** 标记：**【联网】** 要访问外网；**【真实值】** 要你提供真实邮箱或密码。`/etc/ury/deploy.conf` 和 `/etc/ury/backup-passphrase` 在 F 步已建过。
+
+前提：8.10、8.11 做完（R2 能传、`backup.sh` 跑通过一次）。
+
+| 步 | 命令（在服务器 tmux 窗口里） | 写/只读 | 预期输出 | 时间 | 停止条件 |
+|---|---|---|---|---|---|
+| 1 | `which msmtp; systemctl is-active cron; timedatectl \| grep "Time zone"; sudo ls -l /etc/ury/ /var/log/ury/ /var/backups/ury/` | 只读 | `msmtp` 有路径；`active`；`Time zone: Asia/Tokyo`；三个目录都在 | 1 分钟 | `msmtp` 找不到（先 `sudo apt install -y msmtp msmtp-mta`，**【联网】**，写）；时区不是 `Asia/Tokyo`（cron 的时刻按系统时区，**先停，别装 cron**） |
+| 2 | `sudo grep -E '^(SITES\|ACTIVE_SITE\|COMPOSE_DIR\|RCLONE_REMOTE\|SSD_DEVICE)=' /etc/ury/deploy.conf` | 只读 | `SITES` 和 `ACTIVE_SITE` 是演练站点，`RCLONE_REMOTE` 是 `r2:ury-backup`，`COMPOSE_DIR` 与 `.env` 所在目录一致 | 1 分钟 | 任何一项不对：先改对再往下 |
+| 3 | `sudo nano /etc/ury/deploy.conf`：把 `MAIL_TO`、`MAIL_FROM` 换成真实邮箱，`SERVER_NAME` 换成一个好认的名字（邮件主题里会出现） | 写 | 无输出 | 3 分钟 | **【真实值】** 在**服务器的 tmux 窗口里**用 nano 输入，邮箱不要贴到聊天。`MAIL_TO` 若仍是 `…@example.com`，`health.sh` 里「意外断电」邮件不会发（读代码：`mail_configured`），**其余提醒照常发** |
+| 4 | `sudo bash -c '. /etc/ury/deploy.conf; case "$MAIL_TO" in ""\|*@example.com) echo NOT_SET;; *) echo SET;; esac'` | 只读 | `SET`（不显示邮箱） | 几秒 | `NOT_SET`：回到第 3 步 |
+| 5 | `sudo install -m 600 /dev/null /etc/msmtprc && sudo nano /etc/msmtprc`：按 `operations.md` 1.1 的模板粘贴（SMTP 主机、端口 587、发信邮箱、应用专用密码）；存盘后 `clear; tmux clear-history` | 写（新文件） | 无输出 | 5 分钟 | **【真实值】【联网】** SMTP 账号和应用专用密码**只在服务器的 tmux 窗口里用 nano 输入**（Gmail 和其他 SMTP 的两种占位符写法见 `operations.md` 1.1）；建议专门开一个邮箱给服务器用，不用主邮箱 |
+| 6 | `sudo stat -c '%a %U' /etc/msmtprc; timeout 5 bash -c '</dev/tcp/<SMTP主机>/<端口>' && echo REACHABLE`（`<端口>` 要和 `/etc/msmtprc` 里的 `port` 一致：**Gmail 和「587 / STARTTLS」的写法查 587；「465 / SSL/TLS」的写法查 465**） | 只读 | `600 root`；`REACHABLE` | 几秒 | **【联网】** 不是 `REACHABLE`：网络或路由器拦了这个端口（587 或 465），停下来 |
+| 7 | `sudo bash -c '. /etc/ury/deploy.conf; printf "Subject: test\n\nhello\n" \| msmtp "$MAIL_TO"'` | 写（发一封邮件） | 无输出，几十秒内收到邮件（看垃圾邮件夹） | 2 分钟 | **【联网】** msmtp 报认证失败 / TLS 错误：停下来，**不要把报错里的账号信息贴到聊天**，只说是哪一类错误 |
+| 8 | `sudo /opt/ury/app/deploy/health.sh record; echo exit=$?; sudo tail -15 /var/log/ury/health-$(date +%F).log` | 写（日志文件；**如果有指标越线会发邮件**） | `exit=0`；日志里有这一小时的块（内存、交换区、负载、磁盘、每个容器的内存） | 约 1 分钟 | `exit` 不是 0、有 `Traceback` 或 `cannot read`：停下来。**注意**：`record` 只在有指标越线时发邮件（备份超过 26 小时、磁盘超过 80%、内存或交换区连续 2 次越线、有服务没在运行、SSD 读数比基线差、服务器地址变了）；**备份没超期时，只要其余项没越线，就不发邮件**。读代码得出，没有实测。同一类提醒 6 小时内只发一次。日志文件是 `$LOG_DIR/health-<日期>.log`，`LOG_DIR` 来自 `deploy.conf`，示例值是 `/var/log/ury`（脚本里没有默认值；日期按日本时间） |
+| 9 | `sudo /opt/ury/app/deploy/health.sh daily; echo exit=$?` | 写（发一封日报） | `exit=0`；收到「每日报告」，里面有内存、交换区、磁盘、备份年龄、SSD、服务器地址一行、`deploy_check` 的 `failed` 行 | 约 1～2 分钟（要跑一次 `deploy_check`） | 5 分钟内没收到：看命令输出里有没有 `the mail could not be sent`，有就回到第 5～7 步 |
+| 10 | **备份失败邮件的测试**（不动真实备份）：`sudo sed 's#^BACKUP_PASSPHRASE_FILE=.*#BACKUP_PASSPHRASE_FILE=/nonexistent#' /etc/ury/deploy.conf \| sudo tee /tmp/ury-fail.conf >/dev/null && sudo chmod 600 /tmp/ury-fail.conf && sudo env URY_DEPLOY_CONF=/tmp/ury-fail.conf /opt/ury/app/deploy/backup.sh; echo exit=$?` | 写（发一封邮件；临时配置文件） | `exit=1`；收到「备份失败」，内容是找不到加密密码文件。**读代码：脚本在检查口令文件这一步就退出，不做备份，不改 `last-success`** | 约 1 分钟 | `exit=0`：说明口令检查没起作用，停下来。 |
+| 11 | `sudo rm /tmp/ury-fail.conf` | **删除（自己建的临时文件，里面有邮箱）**，先确认 | 无输出 | 几秒 | — |
+| 12 | `sudo crontab -l` | 只读 | 预期 `no crontab for root`（如果已有内容，先看清再往下） | 几秒 | 已有别的任务：停下来，列给我看 |
+| 13 | `sudo crontab -e`，粘贴 `operations.md` 1.2 的三行（每小时 `health.sh record`、03:30 `backup.sh`、08:00 `health.sh daily`，都写进 `/var/log/ury/cron.log`），存盘 | 写 | 无输出 | 3 分钟 | 编辑器里复制错误会让后面静默不跑：下一步必须核对 |
+| 14 | `sudo crontab -l` | 只读 | 三行，与 `operations.md` 1.2 一致 | 几秒 | 少一行或多一行：回到第 13 步 |
+| 15 | **等**：下一个整点后的第 5 分钟，`sudo ls -l /var/log/ury/; sudo tail -5 /var/log/ury/cron.log` | 只读 | `health-<日期>.log` 有新的一块；`cron.log` 没有 `Traceback` | 最多 1 小时 | 整点过 10 分钟还没有新块：看 `systemctl status cron` 和 `sudo grep CRON /var/log/syslog \| tail` |
+| 16 | **第二天** 03:30 之后：`sudo cat /var/backups/ury/last-success; sudo ls -l /var/backups/ury/<站点>/; sudo rclone ls r2:ury-backup/<站点>/` | 只读 | `last-success` 是当天 03:30 左右（日本时间）；本机和 R2 各多一个 `.tar.enc`，大小相同 | 1 分钟 | 没有新文件：看 `cron.log`；**注意 R2 上传会先出现一次 `NotImplemented`（501）再重试成功，日志里有 ERROR 行不算失败**，只看退出码和 `last-success`（`operations.md` 2.4） |
+| 17 | **核对 501 不会误报**（8.4 里写的 G-D 待办）：确认 `cron.log` 里有 501 的 ERROR 行，但**没有**收到「备份失败」「备份过期」邮件 | 只读 | 日志有 ERROR 行，邮箱里没有备份失败邮件 | 5 分钟 | 收到了备份失败邮件：说明 `health.sh` 或 `backup.sh` 误判，停下来 |
+| 18 | **第二天** 08:00：收到「每日报告」 | 只读 | 一封邮件，内容正常 | — | 08:00 过了半小时没收到：这正是这封邮件的用意（"没收到 = 服务器或邮件坏了"），先查服务器是否在运行 |
+| 19 | 可选：`sudo /opt/ury/app/deploy/stability_report.sh preliminary --from "<今天的日期> 00:00:00"` | 只读 | 数据不足时说「数据不足」，退出码 2 | 几秒 | 只是看脚本能跑；真正的稳定性测试从 12/14 开始 |
+
+**会联网的步骤：** 1（只在要装 `msmtp` 时）、5、6、7、9、10、16（R2）。**需要你提供真实值的步骤：** 3（邮箱）、5（SMTP 账号和应用专用密码）。
+
+**没有验证的（做之前就要知道）：** 以上预期输出都是读代码得出的；邮件到达时间、`msmtp` 对你选的邮箱服务的具体报错、cron 在这台机器上的行为、`health.sh` 里 SSD 检测（`smartctl`）在这台笔记本上的输出、`deploy_check` 在日报里的一行内容，都还没有在服务器上看过。
+
 ### 8.4 还没做的（第 3 批起）
 
-备份到 R2 并在另一个环境恢复（第 7 节）、`health.sh` / `stability_report.sh` / cron / 邮件的安装（`operations.md` 第 1 节）、冷启动和断电后的自检（第 6 节后半；上线计划第 18 项）、浏览器里用三个账号的功能检查（H 步：H1～H6 已做，见 8.9；**H7 收银关班没做**）、关闭 SSH 密码登录（密钥已测通，最后再关）。（`vm.swappiness`、自动安全更新已经就绪，见 8.3.1；休眠 target 不 `mask`；`consoleblank` 暂不设。）每一步写数据、改网络、删文件的，先列出清单并得到确认。
+备份到 R2 并在另一个环境恢复（第 7 节）、`health.sh` / `stability_report.sh` / cron / 邮件的安装（`operations.md` 第 1 节）、冷启动和断电后的自检（第 6 节后半；上线计划第 18 项）、浏览器里用三个账号的功能检查（H 步：H1～H6 已做，见 8.9；**H7 收银关班没做**）、SSH 密码登录已关闭（见 8.12）。（`vm.swappiness`、自动安全更新已经就绪，见 8.3.1；休眠 target 不 `mask`；`consoleblank` 暂不设。）每一步写数据、改网络、删文件的，先列出清单并得到确认。

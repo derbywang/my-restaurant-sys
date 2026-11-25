@@ -66,14 +66,18 @@
 
 ### 1.2 定时任务
 
-`sudo crontab -e`（root；时间是日本时间，1.1 节的时区已设）：
+`sudo crontab -e`（root；时间是日本时间，1.1 节的时区已设）。三个任务的屏幕输出和报错都写进 `/var/log/ury/cron.log`（脚本不清理它）；`record` 的状态记录在 `/var/log/ury/health-<日期>.log`。逐步的核对在 `server-setup.md` 8.13 第 12～15 步。
 
+    # cron 默认的 PATH 里没有 sbin，smartctl 装在 /usr/sbin
+    PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
     # 每小时记录一次健康状况，超过阈值发邮件
     5 * * * *   /opt/ury/app/deploy/health.sh record >> /var/log/ury/cron.log 2>&1
     # 每天 03:30 备份（闭店后）
     30 3 * * *  /opt/ury/app/deploy/backup.sh >> /var/log/ury/cron.log 2>&1
     # 每天 08:00 一封日报（没事也发）
     0 8 * * *   /opt/ury/app/deploy/health.sh daily >> /var/log/ury/cron.log 2>&1
+
+**预期（装好并跑过一次以后看）：** `health-<日期>.log` 里由 cron 写的那一段，`ssd:` 行要有数字（寿命、写入量，`health=PASSED`）；没有数字（`?`）而手工运行 `health.sh record` 时有，说明 cron 环境缺 `smartctl`。缺了它，硬盘告警不会触发，也没有任何提示。**cron 的 PATH 问题是推断，需实测。**
 
 ---
 
@@ -170,12 +174,16 @@
 | 磁盘 | 超过 80% | 磁盘空间不足 |
 | 最近一次成功的备份 | 超过 26 小时 | 备份过期 |
 | 容器 | 有不在运行的（`configurator` 除外，它只跑一次） | 有服务没有在运行 |
-| Tunnel | `cloudflared` 不在运行 | Tunnel 不在线 |
+| Tunnel | `cloudflared`（系统服务）不在运行，没装也算。**只有** `/etc/ury/deploy.conf` 里写了 `CHECK_TUNNEL=0` 才不检查（不写或写别的值都检查；只用于建好 Tunnel 之前，见表下） | Tunnel 不在线 |
 | **服务器的地址**（`.env` 的 `LAN_IP` 与网卡的实际地址） | 不一致（网卡没有这个地址，包括网线拔了），**第一次读到就发**，同一个状态发一次，恢复后再变会再发 | 服务器的地址变了（原因和对策：`server-setup.md` 1.1） |
 | SSD 寿命已用（`smartctl` 的 `Percentage Used`；SATA 的 SSD 取"剩余寿命"属性换算） | 超过 80% | SSD 寿命将尽 |
 | SSD 自检（`smartctl -H`） | 不是 `PASSED` | SSD 自检不通过 |
 | **硬盘读数**（NVMe 的 Integrity Errors、Available Spare、Critical Warning） | **比基线差就报，第一次读到就发**（不等第二次）；同一个值只发一次，更坏再发 | 硬盘在恶化，需要换盘 |
 | **意外断电**（Unsafe Shutdowns） | 比基线大，每增加一次发一次；**通知邮箱还没设好（`MAIL_TO` 为空或示例地址）时只写进记录和报告，不发邮件** | 服务器发生过意外断电 |
+
+**做断电或强制关机的测试时：** **强行关机**会让意外断电次数加 1：长按电源键、拔电源线并取下电池、真停电（笔记本装着电池时，停电后要到电池用尽、机器断掉才算）。**先 `sudo poweroff` 再开机不加。**（以上是**推断**，没有在这块硬盘上逐次核对。）启动引导失败时在 GRUB 命令行输入 `reboot`，也会让次数增加（见 `server-setup.md` 8.5）。打印机稳定性测试里如果「断服务器的电」是指 `poweroff` 后再开，**不计数**；如果是直接拔电源线（没有电池或电池已用尽）或长按电源键，**就计数**。只给打印机断电，不会改变这个次数（它读的是服务器的硬盘）。次数增加会触发「服务器发生过意外断电」邮件（`MAIL_TO` 已设好时）：健康检查下一次运行时发，两次检查之间增加了几次，合在一封里（写从多少增加到多少）。**收到时先对一下是不是自己刚做过上面会计数的测试**，对不上再查电源、UPS 和插头。
+
+**`CHECK_TUNNEL=0`（2026-11-24 加）**：只在正式的 Tunnel 建好之前用（计划 12/10～12/11）。示例配置里**默认没有这一项**。写了它，每日报告里会多一行「Tunnel 检查：已关闭」；**建好 Tunnel 后删掉这一行**（`launch-plan.md` 第 33 项）。`daily` 本身不检查 Tunnel，所以日报里没有这一行只说明开关是开着的，不说明 Tunnel 在运行。
 
 **什么时候要连续几次**：只会变坏的（硬盘读数、意外断电）、不能等的（服务停了、磁盘满、备份过期）**第一次读到就报**；会波动的（内存、交换区）要**连续 `ALERT_CONSECUTIVE` 次（默认 2 次，检查是每小时一次）都超标**才报，中间有一次正常就重新数。温度**不做告警**（这台机器的传感器读数不可信）。
 
@@ -201,7 +209,7 @@ scheduler 是否在跑、Error Log、未执行的补丁，都由 `deploy_check` 
 | Controller Busy Time | 78,066 |
 | 温度 | 读数 13℃，**传感器读数不可信**（不据此判断） |
 
-基线值写在服务器的 `/etc/ury/deploy.conf`（`SSD_BASELINE_*`）；`health.sh` 每小时比，`stability_report.sh` 在报告里比。
+基线值写在服务器的 `/etc/ury/deploy.conf`（`SSD_BASELINE_*`）；`health.sh` 每小时比，`stability_report.sh` 在报告里比。**2026-11-25 服务器上的 `SSD_BASELINE_UNSAFE` 已改为 63**（上表是 11/21 的读数；原因见 `server-setup.md` 8.13 的记录）。
 
 **检查时间点**：**12/1** 和 **12/8** 各手工看一次（`sudo smartctl -a /dev/nvme0`，把输出和上面的基线对一遍），再跑一次 `stability_report.sh preliminary`。之后每小时自动比。
 
@@ -246,7 +254,7 @@ scheduler 是否在跑、Error Log、未执行的补丁，都由 `deploy_check` 
 3. **升级内核、GRUB（`grub*`）、shim、systemd 或 BIOS 之后**：重启，**不碰键盘**，3 分钟内 SSH 要连得上、`docker ps` 里服务都在；**软重启一次、冷启动（`sudo poweroff` 再按电源键）两次**，三次都一次成功才算完。其中任何一次卡在 GRUB：先别重试，按 `server-setup.md` 8.5 处理（在 `grub>` 里别输 `reboot`，先拍照；`Esc` 回菜单选 Ubuntu 可以先进系统）。
 4. 重启后的只读检查：`uptime`、`ls /var/run/reboot-required` 已不存在、`ip -br addr`（**地址有没有变**）、`systemctl --failed`、`ufw status`、`docker --version`。
 5. **BIOS 设置要保持**（这台 Dell Inspiron 3593，`server-setup.md` 8.5）：**Wake on AC = ON**（来电自动开机）、**TPM 2.0 Security = 关闭**、Secure Boot = 开启、USB Wake Support = 关闭。BIOS 升级、恢复出厂设置、换硬件之后，这几项可能被改回，要重新检查（**Wake on AC 被改回的话，断电后机器不会自己起来**），并重新做第 3 条；Wake on AC 还要再做一次「`sudo poweroff`，拔电源线 10 秒，插回，不碰电源键」的测试。
-6. 在 GRUB 里输 `reboot` 会让 Unsafe Shutdowns 增加 1，健康检查会为此发一封邮件（3.1）；这是预期的，不是换盘的理由。
+6. 在 GRUB 里输 `reboot` 会让 Unsafe Shutdowns 增加 1，健康检查会为此发一封邮件（3.1）；这是预期的，不是换盘的理由。启动失败时长按电源键强行关机也会让次数增加（**推断，没有核对这块硬盘的计数规则**）。两种做法都用过，具体各多少次不记得。
 
 ### 更新失败时
 

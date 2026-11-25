@@ -121,6 +121,9 @@ lan_check() {
 	fi
 }
 
+# Only CHECK_TUNNEL=0 turns the check of the Tunnel off (for the time before the Tunnel is built): not set, or any other value, checks.
+tunnel_check_off() { [ "${CHECK_TUNNEL:-}" = 0 ]; }
+
 # alert <key> <subject> <body>: the same alert is mailed once in $ALERT_REPEAT_HOURS
 alert() {
 	local key=$1 file="$STATE/$1"
@@ -198,7 +201,7 @@ checks() {
 	case "$ssd_health" in "?" | PASSED | OK) ;; *) alert ssd-health "SSD 自检不通过" "smartctl 报告硬盘健康状态是 ${ssd_health}。硬盘可能要坏了：马上确认备份，准备更换。" ;; esac
 	ssd_checks
 	lan_check
-	systemctl is-active --quiet cloudflared || alert tunnel "Tunnel 不在线" "cloudflared 没有在运行，顾客的手机扫码打不开点餐页（店内平板不受影响）。"
+	tunnel_check_off || systemctl is-active --quiet cloudflared || alert tunnel "Tunnel 不在线" "cloudflared 没有在运行，顾客的手机扫码打不开点餐页（店内平板不受影响）。"
 }
 
 record() {
@@ -244,7 +247,7 @@ daily() {
 没有在运行的服务：$(stopped_services)（空 = 全部在运行）
 SSD：$(ssd | awk '{print "寿命已用 " $1 "%，累计写入 " $2 "，自检 " $3}')
 硬盘：$(ssd_summary)
-服务器地址：$(lan_summary)
+服务器地址：$(lan_summary)$(! tunnel_check_off || printf '\nTunnel 检查：已关闭')
 昨天可用内存最低的一小时：${worst:-没有记录}
 deploy_check（${ACTIVE_SITE}）：
 ${fails}"

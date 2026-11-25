@@ -134,6 +134,14 @@ reset; now_stamp; FAKE_PS='backend running\ndb exited\nconfigurator exited\n' "$
 ok "health: a stopped service -> a mail that names it (the configurator is meant to have ended)" 'grep -q "db(exited)" "$T/mail" && ! grep -q "configurator" "$T/mail"'
 reset; now_stamp; TUNNEL_DOWN=1 "$here/health.sh" record > "$T/out" 2>&1
 ok "health: the tunnel is down -> a mail" 'grep -q "Tunnel" "$T/mail"'
+{ cat "$T/conf"; echo 'CHECK_TUNNEL=0'; } > "$T/conf-no-tunnel"
+reset; now_stamp; URY_DEPLOY_CONF="$T/conf-no-tunnel" TUNNEL_DOWN=1 "$here/health.sh" record > "$T/out" 2>&1; code=$?
+cp "$T/mail" "$T/mail-of-record"; URY_DEPLOY_CONF="$T/conf-no-tunnel" TUNNEL_DOWN=1 "$here/health.sh" daily > "$T/out" 2>&1
+ok "health: CHECK_TUNNEL=0 and the tunnel is down -> no mail, and the daily mail says that the check is off" \
+	'[ $code = 0 ] && [ ! -s "$T/mail-of-record" ] && ! grep -q "Tunnel 不在线" "$T/mail" && grep -q "^Tunnel 检查：已关闭$" "$T/mail"'
+reset; now_stamp; TUNNEL_DOWN=1 "$here/health.sh" record > "$T/out" 2>&1; TUNNEL_DOWN=1 "$here/health.sh" daily > "$T/out" 2>&1
+ok "health: CHECK_TUNNEL not set and the tunnel is down -> the mail as before, and the daily mail does not say that the check is off" \
+	'grep -q "^Subject:.*Tunnel 不在线" "$T/mail" && grep -q "每日报告" "$T/mail" && ! grep -q "已关闭" "$T/mail"'
 reset; now_stamp; "$here/health.sh" record > "$T/out" 2>&1
 ok "health: the SSD of an NVMe drive is in the log (life used, written, self test), no mail" 'grep -q "ssd: used_percent=3 written=632_GB health=PASSED" "$T"/log/health-*.log && [ ! -s "$T/mail" ]'
 reset; now_stamp; FAKE_SSD=sata "$here/health.sh" record > "$T/out" 2>&1

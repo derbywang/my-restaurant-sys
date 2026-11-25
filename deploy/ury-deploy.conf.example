@@ -29,6 +29,9 @@ MAX_SSD_USED_PERCENT=80      # the life of the SSD used, in percent
 MAX_BACKUP_AGE_HOURS=26
 ALERT_CONSECUTIVE=2          # memory and swap fluctuate: mailed only when over the limit at this many hourly checks in a row.
                              # NOT counted (mailed at the first check): a service that is not running, the disk, the backup, the drive.
+# The Tunnel (the systemd service cloudflared) is checked too. Do not write anything here to keep the check ON (the normal case).
+# ONLY before the Tunnel of the shop is built (planned 12/10-12/11) you may add the line CHECK_TUNNEL=0 to /etc/ury/deploy.conf:
+# the check is then skipped and the daily mail says 「Tunnel 检查：已关闭」. Remove the line as soon as the Tunnel is built.
 
 # --- the drive (NVMe): the values of a good reading, from `sudo smartctl -a /dev/nvme0`. These only get worse, so the first reading that is
 #     worse is a mail ("硬盘在恶化，需要换盘") and the same state is mailed once. Empty = nothing is compared.

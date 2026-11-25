@@ -730,7 +730,7 @@ Tunnel → Public Hostname → 添加：
 
 **处理方式：** BIOS（Dell）→ Security → 关闭 **TPM 2.0 Security**（只改这一项，**不要点 Clear**）。可逆。我们不用 TPM 做磁盘加密，也不做度量启动，所以没有功能损失。关闭之后实测：`/dev/tpm*` 不存在；内核日志有 `No TPM chip found, activating TPM-bypass!`；`mokutil --sb-state` 仍是 `SecureBoot enabled`（已核对，Secure Boot 不受影响）。
 
-**硬盘读数（对基线）：** Integrity Errors 7（基线 7，没变）；Unsafe Shutdowns 基线 46，排查期间在 GRUB 里输 `reboot` 使它增加到 48，这几次是我们自己造成的，**不是换盘理由**，也不是断电（`operations.md` 3.1）。
+**硬盘读数（对基线）：** Integrity Errors 7（基线 7，没变）；Unsafe Shutdowns 基线 46，排查期间启动失败时，在 GRUB 里输 `reboot` 和长按电源键强行关机两种做法都用过，次数增加到 48（**两种各多少次不记得**；长按电源键会计数是**推断，没有核对这块硬盘的计数规则**），这几次是我们自己造成的，**不是换盘理由**，也不是停电（`operations.md` 3.1）。
 
 **BIOS 设置记录（Dell Inspiron 3593，BIOS 1.30.0，2026-11-22）：** Wake on AC = **ON**；TPM 2.0 Security = **关闭**；Secure Boot = **开启**；USB Wake Support = **关闭**。BIOS 升级、恢复出厂设置、换硬件之后要重新检查这四项（`operations.md` 第 4 节）。Wake on AC 的实测：`sudo poweroff` 完全关机，拔掉电源线 10 秒再插回，**不碰电源键，机器自己开机并进入系统**（**初步测试：电池还在，只拔了电源线**；电池耗尽之后再来电要到店里带 UPS 测，`launch-plan.md` 第 18 项）。
 
@@ -740,7 +740,7 @@ Tunnel → Public Hostname → 添加：
 2. **重启前先确认退路：** `df -h /boot` 空间够；`ls /boot` 看有几套内核；备份是好的；**准备好 Ubuntu Live USB**；记得 `grub>` 里怎么手工引导。
 3. **升级后的重启要在服务器本机的键盘和屏幕前做，不要只靠 SSH**：卡在 GRUB 时 SSH 连不上。
 4. **一次只改一件事**，不然不知道是哪一件起了作用（这次先只关 TPM，不同时升 BIOS 或改别的启动设置）。
-5. 不要把"在 `grub>` 里输 `reboot` 再起一次"当成处理方法：它每次都会让 Unsafe Shutdowns 增加（并触发邮件）。
+5. 不要把"在 `grub>` 里输 `reboot` 再起一次"当成处理方法：它每次都会让 Unsafe Shutdowns 增加（并触发邮件）。启动失败时长按电源键强行关机再开，同样不要当成处理方法：它也会让次数增加（**推断，没有核对这块硬盘的计数规则**）。两种做法都用过，具体各多少次不记得。
 
 ### 8.6 第 3c 批：镜像和容器（2026-11-22，演练站点名 `drill.localhost` / `drill2.localhost`，标签 `deploy-drill-2026-11-21`）
 
@@ -969,18 +969,113 @@ Tunnel → Public Hostname → 添加：
 | 5 | `sudo install -m 600 /dev/null /etc/msmtprc && sudo nano /etc/msmtprc`：按 `operations.md` 1.1 的模板粘贴（SMTP 主机、端口 587、发信邮箱、应用专用密码）；存盘后 `clear; tmux clear-history` | 写（新文件） | 无输出 | 5 分钟 | **【真实值】【联网】** SMTP 账号和应用专用密码**只在服务器的 tmux 窗口里用 nano 输入**（Gmail 和其他 SMTP 的两种占位符写法见 `operations.md` 1.1）；建议专门开一个邮箱给服务器用，不用主邮箱 |
 | 6 | `sudo stat -c '%a %U' /etc/msmtprc; timeout 5 bash -c '</dev/tcp/<SMTP主机>/<端口>' && echo REACHABLE`（`<端口>` 要和 `/etc/msmtprc` 里的 `port` 一致：**Gmail 和「587 / STARTTLS」的写法查 587；「465 / SSL/TLS」的写法查 465**） | 只读 | `600 root`；`REACHABLE` | 几秒 | **【联网】** 不是 `REACHABLE`：网络或路由器拦了这个端口（587 或 465），停下来 |
 | 7 | `sudo bash -c '. /etc/ury/deploy.conf; printf "Subject: test\n\nhello\n" \| msmtp "$MAIL_TO"'` | 写（发一封邮件） | 无输出，几十秒内收到邮件（看垃圾邮件夹） | 2 分钟 | **【联网】** msmtp 报认证失败 / TLS 错误：停下来，**不要把报错里的账号信息贴到聊天**，只说是哪一类错误 |
-| 8 | `sudo /opt/ury/app/deploy/health.sh record; echo exit=$?; sudo tail -15 /var/log/ury/health-$(date +%F).log` | 写（日志文件；**如果有指标越线会发邮件**） | `exit=0`；日志里有这一小时的块（内存、交换区、负载、磁盘、每个容器的内存） | 约 1 分钟 | `exit` 不是 0、有 `Traceback` 或 `cannot read`：停下来。**注意**：`record` 只在有指标越线时发邮件（备份超过 26 小时、磁盘超过 80%、内存或交换区连续 2 次越线、有服务没在运行、SSD 读数比基线差、服务器地址变了）；**备份没超期时，只要其余项没越线，就不发邮件**。读代码得出，没有实测。同一类提醒 6 小时内只发一次。日志文件是 `$LOG_DIR/health-<日期>.log`，`LOG_DIR` 来自 `deploy.conf`，示例值是 `/var/log/ury`（脚本里没有默认值；日期按日本时间） |
+| 8 | `sudo /opt/ury/app/deploy/health.sh record; echo exit=$?; sudo tail -15 /var/log/ury/health-$(date +%F).log` | 写（日志文件；**如果有指标越线会发邮件**） | `exit=0`；日志里有这一小时的块（内存、交换区、负载、磁盘、每个容器的内存） | 约 1 分钟 | `exit` 不是 0、有 `Traceback` 或 `cannot read`：停下来。**注意**：`record` 只在有指标越线时发邮件（备份超过 26 小时、磁盘超过 80%、内存或交换区连续 2 次越线、有服务没在运行、SSD 寿命或自检异常、SSD 读数比基线差、意外断电次数增加、服务器地址变了、**Tunnel 不在线**）；**备份没超期时，只要其余项没越线，就不发邮件**。**第一次跑 `record` 可能同时收到两封：「服务器发生过意外断电」**（意外断电次数比基线大，且 `MAIL_TO` 不是示例地址）**和「Tunnel 不在线」**（还没建 Tunnel；`/etc/ury/deploy.conf` 里写了 `CHECK_TUNNEL=0` 且服务器上的 `health.sh` 是带这个开关的版本时才不发，见 `operations.md` 第 3 节）。读代码得出。同一类提醒 6 小时内只发一次。日志文件是 `$LOG_DIR/health-<日期>.log`，`LOG_DIR` 来自 `deploy.conf`，示例值是 `/var/log/ury`（脚本里没有默认值；日期按日本时间） |
 | 9 | `sudo /opt/ury/app/deploy/health.sh daily; echo exit=$?` | 写（发一封日报） | `exit=0`；收到「每日报告」，里面有内存、交换区、磁盘、备份年龄、SSD、服务器地址一行、`deploy_check` 的 `failed` 行 | 约 1～2 分钟（要跑一次 `deploy_check`） | 5 分钟内没收到：看命令输出里有没有 `the mail could not be sent`，有就回到第 5～7 步 |
-| 10 | **备份失败邮件的测试**（不动真实备份）：`sudo sed 's#^BACKUP_PASSPHRASE_FILE=.*#BACKUP_PASSPHRASE_FILE=/nonexistent#' /etc/ury/deploy.conf \| sudo tee /tmp/ury-fail.conf >/dev/null && sudo chmod 600 /tmp/ury-fail.conf && sudo env URY_DEPLOY_CONF=/tmp/ury-fail.conf /opt/ury/app/deploy/backup.sh; echo exit=$?` | 写（发一封邮件；临时配置文件） | `exit=1`；收到「备份失败」，内容是找不到加密密码文件。**读代码：脚本在检查口令文件这一步就退出，不做备份，不改 `last-success`** | 约 1 分钟 | `exit=0`：说明口令检查没起作用，停下来。 |
-| 11 | `sudo rm /tmp/ury-fail.conf` | **删除（自己建的临时文件，里面有邮箱）**，先确认 | 无输出 | 几秒 | — |
-| 12 | `sudo crontab -l` | 只读 | 预期 `no crontab for root`（如果已有内容，先看清再往下） | 几秒 | 已有别的任务：停下来，列给我看 |
-| 13 | `sudo crontab -e`，粘贴 `operations.md` 1.2 的三行（每小时 `health.sh record`、03:30 `backup.sh`、08:00 `health.sh daily`，都写进 `/var/log/ury/cron.log`），存盘 | 写 | 无输出 | 3 分钟 | 编辑器里复制错误会让后面静默不跑：下一步必须核对 |
-| 14 | `sudo crontab -l` | 只读 | 三行，与 `operations.md` 1.2 一致 | 几秒 | 少一行或多一行：回到第 13 步 |
-| 15 | **等**：下一个整点后的第 5 分钟，`sudo ls -l /var/log/ury/; sudo tail -5 /var/log/ury/cron.log` | 只读 | `health-<日期>.log` 有新的一块；`cron.log` 没有 `Traceback` | 最多 1 小时 | 整点过 10 分钟还没有新块：看 `systemctl status cron` 和 `sudo grep CRON /var/log/syslog \| tail` |
+
+第 10～15 步命令里有管道符，**放在下面的代码块里，不放在表格里**（表格里要转义，照抄会出错）。第 16 步起回到表格。
+
+#### 第 10 步：备份失败邮件的测试（不做备份；分 10a～10d，按顺序做）
+
+**临时配置只有两行，里面没有邮箱和任何真实值**：第一行读入真实配置（邮箱仍然从 `/etc/ury/deploy.conf` 的 `MAIL_TO` 来），第二行只把口令文件改成一个不存在的路径。
+
+**`backup.sh` 怎么读到它（读代码）：** 靠环境变量 `URY_DEPLOY_CONF`。`backup.sh` 里没有直接写这个名字：`backup.sh` 第 8 行载入 `lib.sh`；`lib.sh` 第 5 行在变量没设时默认用 `/etc/ury/deploy.conf`，第 6～9 行文件读不到就退出（退出码 2），第 11 行读入这个文件。之后 `backup.sh` 第 13 行发现口令文件不存在，发「备份失败」邮件，退出码 1；它之前只有第 12 行确保 `BACKUP_DIR` 目录存在。
+
+**变量没生效时会怎样（读代码）：** `backup.sh` 读真实配置，对 `SITES` 里的每个站点做一次**完整的真备份**。**不只是多一份备份**，它和每天 03:30 的正常备份一样，还会清理旧文件：第 22 行在容器里生成一套未加密的备份；第 53 行上传 R2；第 34 行**删除**本机超过 `KEEP_LOCAL_DAYS` 天的加密包；第 35 行**删除** R2 上该站点目录里超过 `KEEP_REMOTE_DAYS` 天的文件；第 36 行**删除**容器里该站点备份目录中超过 3 天的**所有文件**（`find -mtime +3`）；第 68 行全部成功时更新 `last-success`。它不改站点的业务数据。**所以 10b 没通过就不要做 10c。** 注意：真备份失败时退出码也是 1、邮件标题也是「备份失败」，**只看 `exit=1` 不能证明测试正确**。
+
+**10a**（写：一个临时文件；几秒）
+
+    sudo install -m 600 /dev/null /tmp/ury-fail.conf && printf '%s\n' '. /etc/ury/deploy.conf' 'BACKUP_PASSPHRASE_FILE=/nonexistent' | sudo tee /tmp/ury-fail.conf >/dev/null
+
+- 预期：没有输出。
+- 停止条件：任何报错。
+
+**10b**（只读；1 分钟）
+
+    sudo cat /tmp/ury-fail.conf
+    sudo env URY_DEPLOY_CONF=/tmp/ury-fail.conf bash -c '. /opt/ury/app/deploy/lib.sh; echo "$BACKUP_PASSPHRASE_FILE"'
+    test ! -e /nonexistent && echo OK
+    sudo cat /var/backups/ury/last-success
+
+- 预期：依次是上面说的那两行；**只有** `/nonexistent`；`OK`；一个日期时间（记下来，10d 要对照）。
+- 停止条件：任何一项不符，**不要做 10c**。
+
+**10c**（写：发一封邮件；联网；约 1 分钟，正常几秒结束）
+
+    sudo env URY_DEPLOY_CONF=/tmp/ury-fail.conf /opt/ury/app/deploy/backup.sh; echo exit=$?
+
+- 预期：终端一行 `<日本时间> MAIL: [<SERVER_NAME>] 备份失败`，然后 `exit=1`；收到邮件，正文是「找不到加密密码文件 /nonexistent，没有做备份。」。
+- 停止条件：`exit` 不是 1；出现 `the mail could not be sent`；输出里有 `backup of …`（说明做了真备份）；邮件正文不是上面那一句；5 分钟没收到邮件。命令迟迟不结束可能是在做真备份，**不要中断**，等它结束再报告。
+
+**10d**（只读；几秒）
+
+    sudo cat /var/backups/ury/last-success
+
+- 预期：和 10b 记下的时间相同。
+- 停止条件：时间变了（做了真备份）。
+
+#### 第 11 步：删除临时文件（**删除，先问负责人确认**；几秒）
+
+    sudo rm /tmp/ury-fail.conf
+    sudo ls /tmp/ury-fail.conf
+
+- 预期：`rm` 没有输出；`ls` 报 `No such file or directory`。
+- 停止条件：没有得到确认就不删；`ls` 仍能看到文件。
+
+#### 第 12 步：看 root 现在的 crontab（只读；几秒）
+
+    sudo crontab -l
+
+- 预期：`no crontab for root`。
+- 停止条件：已经有别的任务，停下来，列给负责人看。
+
+#### 第 13 步：装定时任务（写：root 的 crontab；约 3 分钟）
+
+用的是 **root 的 crontab**。cron 按系统时区触发（第 1 步已确认是 `Asia/Tokyo`），`/var/log/ury` 必须已经存在（不存在时写 `cron.log` 的重定向失败，脚本不会运行）。
+
+    sudo env EDITOR=nano crontab -e
+
+在文件末尾粘贴下面这些（和 `operations.md` 1.2 相同），存盘退出：
+
+    # cron 默认的 PATH 里没有 sbin，smartctl 装在 /usr/sbin
+    PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    # 每小时记录一次健康状况，超过阈值发邮件
+    5 * * * *   /opt/ury/app/deploy/health.sh record >> /var/log/ury/cron.log 2>&1
+    # 每天 03:30 备份（闭店后）
+    30 3 * * *  /opt/ury/app/deploy/backup.sh >> /var/log/ury/cron.log 2>&1
+    # 每天 08:00 一封日报（没事也发）
+    0 8 * * *   /opt/ury/app/deploy/health.sh daily >> /var/log/ury/cron.log 2>&1
+
+- 预期：存盘后显示 `crontab: installing new crontab`。**装好并跑过一次以后（第 15 步），日志里 `ssd:` 那一行要有数字**；没有数字（`?`）而手工运行时有，说明 cron 环境缺 `smartctl`。**cron 的 PATH 问题是推断，需实测。**
+- 停止条件：保存时报语法错误（`errors in crontab file`）。
+- 装上后 `record` 每小时运行：还没建 Tunnel 时，「Tunnel 不在线」大约每 6～7 小时发一次，除非服务器上的脚本已更新到支持 `CHECK_TUNNEL` 的版本并写了 `CHECK_TUNNEL=0`（`operations.md` 第 3 节）。
+
+#### 第 14 步：核对装好的内容（只读；几秒）
+
+    sudo crontab -l | grep -v -e '^#' -e '^$'
+
+- 预期：**正好 4 行**：1 行 `PATH=…`，3 行任务（时间是 `5 * * * *`、`30 3 * * *`、`0 8 * * *`），每个任务在一行里，和第 13 步一致。（注释行和空行被过滤掉了。）
+- 停止条件：行数不是 4、某一行被断成两行、`PATH` 行缺 `/usr/sbin`、`/usr/bin`、`/sbin`、`/bin` 中任何一个，回到第 13 步。
+
+#### 第 15 步：看 cron 跑出来的第一次记录（只读；最多等约 1 小时）
+
+装好以后，**等下一个每小时的第 5 分钟过去**（例如 14:20 装好，等到 15:06 以后）。**不要在这之前手工运行 `health.sh record`**，否则分不清哪一段是 cron 写的。
+
+    sudo ls -l /var/log/ury/
+    sudo grep -E '^(== |ssd:)' /var/log/ury/health-$(date +%F).log | tail -4
+    sudo tail -20 /var/log/ury/cron.log
+
+- 预期：最后一个 `== ` 行的时间是刚过的第 5 分钟（日本时间）；它下面的 `ssd:` 行里 `used_percent`、`written`、`health` **都有值（寿命和写入量是数字，`health=PASSED`）**，后面还有 `spare=`、`media_errors=`、`unsafe_shutdowns=` 等数字。`cron.log` 存在，**可能是空的**（`record` 只在发邮件时往屏幕写字）；里面没有 `command not found`、`cannot read`、`Permission denied`。
+- 怎么判断 `?`：和第 8 步手工运行的那一段对比。**手工有数字、cron 是 `?`** → cron 环境找不到 `smartctl`（查 `PATH` 行，`command -v smartctl` 看它装在哪里）；**两段都是 `?`** → 不是 cron 的问题，查 `SSD_DEVICE` 和 `smartctl` 本身。**这时硬盘告警不会触发，也没有任何提示。cron 的 PATH 问题是推断，需实测。**
+- 停止条件：过了第 10 分钟还没有新的一段（看 `systemctl status cron` 和 `sudo journalctl -u cron -n 20`）；`ssd:` 行有 `?`；`cron.log` 里有上面那几类报错。
+
+| 步 | 命令（在服务器 tmux 窗口里） | 写/只读 | 预期输出 | 时间 | 停止条件 |
+|---|---|---|---|---|---|
 | 16 | **第二天** 03:30 之后：`sudo cat /var/backups/ury/last-success; sudo ls -l /var/backups/ury/<站点>/; sudo rclone ls r2:ury-backup/<站点>/` | 只读 | `last-success` 是当天 03:30 左右（日本时间）；本机和 R2 各多一个 `.tar.enc`，大小相同 | 1 分钟 | 没有新文件：看 `cron.log`；**注意 R2 上传会先出现一次 `NotImplemented`（501）再重试成功，日志里有 ERROR 行不算失败**，只看退出码和 `last-success`（`operations.md` 2.4） |
 | 17 | **核对 501 不会误报**（8.4 里写的 G-D 待办）：确认 `cron.log` 里有 501 的 ERROR 行，但**没有**收到「备份失败」「备份过期」邮件 | 只读 | 日志有 ERROR 行，邮箱里没有备份失败邮件 | 5 分钟 | 收到了备份失败邮件：说明 `health.sh` 或 `backup.sh` 误判，停下来 |
-| 18 | **第二天** 08:00：收到「每日报告」 | 只读 | 一封邮件，内容正常 | — | 08:00 过了半小时没收到：这正是这封邮件的用意（"没收到 = 服务器或邮件坏了"），先查服务器是否在运行 |
+| 18 | **第二天** 08:00：收到「每日报告」 | 只读 | 一封邮件，内容正常；这封是 cron 发的，**「SSD：」一行要有数字**（`?` 的判断见第 15 步） | — | 08:00 过了半小时没收到：这正是这封邮件的用意（"没收到 = 服务器或邮件坏了"），先查服务器是否在运行 |
 | 19 | 可选：`sudo /opt/ury/app/deploy/stability_report.sh preliminary --from "<今天的日期> 00:00:00"` | 只读 | 数据不足时说「数据不足」，退出码 2 | 几秒 | 只是看脚本能跑；真正的稳定性测试从 12/14 开始 |
+
+**运行中的记录（2026-11-25，店主在服务器上看到的）：** 表头的「没有在服务器上跑过」是写表时的状态，之后 `health.sh record` 已在服务器上运行过。服务器上的 `alerts/ssd-unsafe`（在 `LOG_DIR` 下）**记下的是 63**；看到这个数时基线 `SSD_BASELINE_UNSAFE` 还是 46（之后已改，见本段末尾）。**来源基本清楚（自己的操作：在 GRUB 里输入 `reboot` 或长按电源键），次数无法逐次核对（2026-11-25 店主补充）：** 店主做的 25 次热起/冷起实验里，冷起的做法是先 `sudo poweroff`（正常关机）再按电源键开机，**这类不增加意外断电次数（推断，没有在这块硬盘上核对）**。会增加次数的是**启动引导失败时的两种做法：按 `c` 进入 GRUB 命令行输入 `reboot`（8.5 的记录），或长按电源键强行关机**（长按电源键会计数是**推断，没有核对这块硬盘的计数规则**）。两种店主都做过，**各多少次不记得**。11/22 排查启动故障时涨了 2（46→48，见 8.5）。11/22 之后的实验里也有强行关机，具体用的哪种做法没有记录。8.5 原来只记了 GRUB `reboot`，2026-11-25 已补上长按电源键。从 48 到 63 多了 15 次，**增加的次数不能逐次对应**。同期 `media_errors` 7、`spare` 75%、自检 `PASSED`、`critical_warning` `0x00`，均无变化。**基线已改（2026-11-25）：** 店主把服务器 `/etc/ury/deploy.conf` 里的 `SSD_BASELINE_UNSAFE` 从 46 改成 **63**。依据：`smartctl` 当前读数仍是 63；`last -x` 里没有 `crash`；11/23 05:08 之后没有再重启；硬盘其他健康项无变化；增加的来源是自己的操作（在 GRUB 里输入 `reboot` 或长按电源键），次数无法逐次核对。`SSD_BASELINE_DATE` **没改**（仍是 2026-11-21），因为其他几项基线没变。`alerts/ssd-unsafe` 状态文件里是 63，与新基线一致，**没有删除**。 提醒的比较值是状态文件里的数，所以下一封仍是次数超过 63 时才发；基线影响的是邮件和日报里显示的「基线」数字。
 
 **会联网的步骤：** 1（只在要装 `msmtp` 时）、5、6、7、9、10、16（R2）。**需要你提供真实值的步骤：** 3（邮箱）、5（SMTP 账号和应用专用密码）。
 

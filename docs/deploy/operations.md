@@ -77,7 +77,7 @@
     # 每天 08:00 一封日报（没事也发）
     0 8 * * *   /opt/ury/app/deploy/health.sh daily >> /var/log/ury/cron.log 2>&1
 
-**预期（装好并跑过一次以后看）：** `health-<日期>.log` 里由 cron 写的那一段，`ssd:` 行要有数字（寿命、写入量，`health=PASSED`）；没有数字（`?`）而手工运行 `health.sh record` 时有，说明 cron 环境缺 `smartctl`。缺了它，硬盘告警不会触发，也没有任何提示。**cron 的 PATH 问题是推断，需实测。**
+**预期（装好并跑过一次以后看）：** `health-<日期>.log` 里由 cron 写的那一段，`ssd:` 行要有数字（寿命、写入量，`health=PASSED`）；没有数字（`?`）而手工运行 `health.sh record` 时有，说明 cron 环境缺 `smartctl`。缺了它，硬盘告警不会触发，也没有任何提示。**加了 `PATH` 行后已实测能读到（2026-11-25）；不加会读不到仍是推断。**
 
 ---
 
@@ -148,7 +148,7 @@
 - **`deploy_check` 预期的差异**（`drill` 对比恢复站点）：只有两处：恢复站点多一条 FAIL「scheduler and jobs」（上一条的原因），多一条 WARN「backups: no backup file in the last 24 hours」（这个站点自己没有备份，正常）。其余检查项（含 `self ordering profile`、`realtime configuration`）一致。
 - **`drop-site` 会先自动做一次备份，并把站点文件夹移到容器里的 `/home/frappe/frappe-bench/archived/sites/`**，里面有**明文的数据库导出**。演练完要删，用 `dc exec -u root backend rm -r <归档目录>`（先 `ls` 看清是哪个目录，**不要删到别的站点的归档**）。
 - **看备份目录要 `sudo`**：`/var/backups/ury/<站点>/` 属于 root，权限 700，`sudo ls -l /var/backups/ury/<站点>/`。
-- **R2 上传时会看到一次 `NotImplemented`（HTTP 501），rclone 自动重试第二次成功**，日志里会有 ERROR 行，但 `backup.sh` 的退出码是 0、`last-success` 照常更新（原因未明，见 `server-setup.md` 8.10 和 8.11）。**所以不能用日志里有没有 ERROR 来判断备份是否失败，要看 `backup.sh` 的退出码和 `last-success`**。`health.sh` 现在就是按 `last-success` 的时间判断的（读代码），不要改成查日志；G-D 装上后要核对这一点（见 `server-setup.md` 8.4）。
+- **R2 上传时会看到一次 `NotImplemented`（HTTP 501），rclone 自动重试第二次成功**，日志里会有 ERROR 行，但 `backup.sh` 的退出码是 0、`last-success` 照常更新（原因未明，见 `server-setup.md` 8.10 和 8.11）。**所以不能用日志里有没有 ERROR 来判断备份是否失败，要看 `backup.sh` 的退出码和 `last-success`**。`health.sh` 现在就是按 `last-success` 的时间判断的（读代码），不要改成查日志；2026-11-26 已核对：501 重试成功的这次备份之后，没有收到失败邮件（见 `server-setup.md` 8.13 第 17 步）。
 
 ---
 

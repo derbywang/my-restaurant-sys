@@ -280,7 +280,7 @@ CPU 是 Intel Core i5（具体型号待告知，1.0 节 ⑤ 第 6 步的输出�
 | 容器里 | backend 容器的 `fc-list :lang=ja` 有日文字体；`wkhtmltoimage` 在 `/usr/local/bin` |
 | **最终验收** | 「テスト印刷」出纸：**日文全部是字，不是方块**；纸宽框左右两边贴纸边，「◀ 左」「右 ▶」都在；切刀正常；**ePOS-Print 经 backend 容器直打** |
 
-**没验证的：** 带日文菜名的真实账单和領収書的版面（只看了测试页）、钱箱、长时间稳定性、有线断开后的恢复。这些放在 11/28–29 的打印机测试和到店后的实机验证里（`printer.md` 第 5、19、20 节）。
+**没验证的：** 带日文菜名的真实账单和領収書的版面（只看了测试页）、钱箱、长时间稳定性、有线断开后的恢复。打印机稳定性测试 2026-11-26 已做第一轮（见 `printer.md` 第 20 节，其中长时间稳定性用测试页测过），到店再做一次稳定性测试（`printer.md` 第 20 节），并完成 `launch-plan.md` 第 22a～22e 项；其余放在到店后的实机验证里（`printer.md` 第 5、19 节）。
 
 **构建时的一个警告（不影响）：** `docker build` 报 `InvalidDefaultArgInFrom`：`Containerfile.fonts` 的 `ARG BASE_IMAGE` 没有默认值，`FROM ${BASE_IMAGE}` 在检查阶段看到的是空名字。构建时我们总是传 `--build-arg BASE_IMAGE=…`，所以没有实际问题。**待办**：给它一个默认值把警告消掉（见 `launch-plan.md` 第 28 项），先不改。
 

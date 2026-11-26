@@ -103,6 +103,17 @@ class TestTheTemplateFile(WithTemplate):
 		self.assertIn("同じ", text)
 		self.assertIn("税率", text)
 
+	def test_the_sheets_say_which_prices_have_no_fraction_of_tax(self):
+		# decided 2026-11-26: prices without tax that are a multiple of 50 (food) or of 10 (alcohol and the rest)
+		description = " ".join(text for _style, text in schema.DESCRIPTION)
+		for words in ("食品は50の倍数", "酒類と非食品は10の倍数", "税抜500円の食品", "店内550円、持ち帰り540円"):
+			self.assertIn(words, description)
+		helps = [self.description_of(key, "price") for key in ("menu", "variants", "toppings")]
+		for text in helps:
+			self.assertIn("食品は50の倍数、酒類と非食品は10の倍数", text)
+		for old in ("税込 ÷ 1.1", "税理士と相談"):
+			self.assertNotIn(old, description + "".join(helps))
+
 	def test_the_shop_sheet_says_the_example_row_is_not_imported(self):
 		text = self.description_of("shop")
 		self.assertIn("4行目", text)

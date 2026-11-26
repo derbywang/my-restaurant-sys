@@ -26,6 +26,22 @@ LANGUAGE_CODES = ("zh", "ko", "en")
 TOPPING_COURSE = "トッピング・追加"
 TOPPING_COURSE_NAMES = {"zh": "加料", "ko": "추가 토핑", "en": "Toppings & extras"}
 
+# The prices are without tax, and the shop makes them amounts whose tax has no fraction (decided 2026-11-26,
+# docs/design/data-pack.md): food is 10% eating in and 8% taking away, so it needs a multiple of 10 and of 25; alcohol
+# and the rest are 10% both ways. A price that is not one only gets a note (the import goes on).
+PRICE_UNIT = {"食品": 50}
+DEFAULT_PRICE_UNIT = 10
+
+
+def uneven_price_reason(price, kind):
+	"""Why the tax of a price without tax has a fraction, as the middle of the note's sentence; None when it has none."""
+	if price % PRICE_UNIT.get(kind, DEFAULT_PRICE_UNIT) == 0:
+		return None
+	if kind not in PRICE_UNIT:
+		return "消費税10%に端数が出ます。"
+	rates = [label for label, unit in (("店内10%", 10), ("持ち帰り8%", 25)) if price % unit]
+	return "と".join(rates) + "で消費税に端数が出ます。"
+
 
 @dataclass
 class Action:
@@ -129,6 +145,7 @@ class _MenuImport(_Import):
 		self.result.errors.extend(self.errors_of_the_sheets)
 		if self.result.errors:
 			return self.result
+		self._check_prices()
 		self._courses()
 		self._kitchens_and_groups()
 		self._items()
@@ -142,7 +159,7 @@ class _MenuImport(_Import):
 	def _expand(self):
 		"""The dishes of the menu sheet, the variants (a dish of their own, with the course, kind and kitchen of the
 		base) and the toppings (one dish for each dish that offers it, named 「dish・topping」) in one list."""
-		base = [dict(row.values, role="dish") for row in self.data.get("menu", [])]
+		base = [dict(row.values, role="dish", sheet="menu", row=row.number) for row in self.data.get("menu", [])]
 		by_name = {d["name"]: d for d in base}
 		variants = []
 		for row in self.data.get("variants", []):
@@ -155,6 +172,7 @@ class _MenuImport(_Import):
 					"name": v["name"], "course": main["course"], "kind": main["kind"], "kitchen": main["kitchen"],
 					"price": v["price"], "self_order": v["self_order"], "recommended": False, "stopped": False,
 					"zh": v.get("zh"), "ko": v.get("ko"), "en": v.get("en"), "image": None, "role": "variant",
+					"sheet": "variants", "row": row.number,
 				}
 			)
 			self.variant_groups.setdefault(main["name"], [main["name"]]).append(v["name"])
@@ -196,7 +214,7 @@ class _MenuImport(_Import):
 				made[name] = {
 					"name": name, "course": TOPPING_COURSE, "kind": t.get("kind") or member["kind"], "kitchen": member["kitchen"],
 					"price": t["price"], "self_order": False, "recommended": False, "stopped": False, "image": None,
-					"role": "topping",
+					"role": "topping", "sheet": "toppings", "row": row.number, "topping": t["name"],
 					**{
 						code: f"{member[code]}・{t[code]}" if member.get(code) and t.get(code) else None
 						for code in LANGUAGE_CODES
@@ -207,7 +225,26 @@ class _MenuImport(_Import):
 					links.append(name)
 		return members + list(made.values())
 
-	# ------------------------------------------------------------------------------------------------ the shop
+	# ------------------------------------------------------------------------------------------------ prices
+
+	def _check_prices(self):
+		"""A note (never an error) for each price of these sheets whose tax has a fraction. One row of the toppings makes a
+		dish for every dish that offers it: one note for the row and the kind, with the number of those dishes. Only the
+		sheets are looked at, not the dishes the site has already."""
+		found = {}  # (sheet, row, kind) -> [the first such dish, how many]
+		for dish in self.dishes:
+			if uneven_price_reason(dish["price"], dish["kind"]):
+				found.setdefault((dish["sheet"], dish["row"], dish["kind"]), [dish, 0])[1] += 1
+		for (sheet_key, row, kind), (dish, count) in found.items():
+			topping = sheet_key == "toppings"
+			label = "税抜加算額" if topping else "税抜価格"
+			about = f"{kind}、対象 {count}品" if topping else kind
+			self.result.notes.append(
+				f"シート「{schema.sheet(sheet_key).title}」{row}行目「{dish['topping'] if topping else dish['name']}」："
+				f"{label} {dish['price']}円は{PRICE_UNIT.get(kind, DEFAULT_PRICE_UNIT)}の倍数ではありません（{about}）。"
+				f"{uneven_price_reason(dish['price'], kind)}"
+				"2点以上の注文では、合計が1点ずつの税込価格を足した金額より高くなることがあります。取り込みは止めません。"
+			)
 
 	# ------------------------------------------------------------------------------------------------ images
 

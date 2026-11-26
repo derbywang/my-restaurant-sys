@@ -545,3 +545,94 @@ class TestOptionsFromTheExcelFile(RolledBack):
 		self.assertEqual(result.errors, [])
 		self.assertEqual(links(TUNA, "custom_pos_item_variants"), {TUNA_UP})
 		self.assertEqual(rate_of(f"{TUNA}・{TOPPING}"), 100)
+
+
+class TestPriceNotes(RolledBack):
+	"""A price without tax whose tax has a fraction gets a note (food: a multiple of 50; alcohol and the rest: of 10).
+	It is never an error and the import writes the same (decided 2026-11-26, docs/design/data-pack.md)."""
+
+	def food(self, price, **extra):
+		return pack(menu=rows(dish(TUNA, COURSE, "食品", KITCHEN_SUSHI, price, **extra)))
+
+	def of_kind(self, kind, price):
+		return pack(menu=rows(dish(TUNA, COURSE, kind, KITCHEN_SUSHI, price)))
+
+	def notes_of(self, data):
+		result = importer.plan_menu(data)
+		self.assertEqual(result.errors, [])
+		return result.notes
+
+	def one_note(self, data):
+		notes = self.notes_of(data)
+		self.assertEqual(len(notes), 1, notes)
+		return notes[0]
+
+	def test_food_that_is_a_multiple_of_50_or_free_has_no_note(self):
+		for price in (500, 50, 1000, 0):
+			self.assertEqual(self.notes_of(self.food(price)), [], price)
+
+	def test_food_with_a_fraction_at_both_rates(self):
+		note = self.one_note(self.food(455))
+		for words in ("シート「メニュー」5行目", f"「{TUNA}」", "税抜価格 455円", "50の倍数ではありません（食品）", "店内10%と持ち帰り8%で消費税に端数", "取り込みは止めません"):
+			self.assertIn(words, note)
+
+	def test_food_with_a_fraction_only_taking_away(self):
+		note = self.one_note(self.food(510))
+		self.assertIn("）。持ち帰り8%で消費税に端数", note)
+		self.assertNotIn("店内10%", note)
+
+	def test_food_with_a_fraction_only_eating_in(self):
+		note = self.one_note(self.food(525))
+		self.assertIn("）。店内10%で消費税に端数", note)
+		self.assertNotIn("持ち帰り8%", note)
+
+	def test_a_stopped_dish_is_looked_at_too(self):
+		self.one_note(self.food(455, stopped=True))
+
+	def test_alcohol_and_the_rest_need_only_a_multiple_of_10(self):
+		for kind, price in (("酒類", 610), ("非食品", 10), ("酒類", 780)):
+			self.assertEqual(self.notes_of(self.of_kind(kind, price)), [], (kind, price))
+		for kind in ("酒類", "非食品"):
+			note = self.one_note(self.of_kind(kind, 605))
+			self.assertIn(f"10の倍数ではありません（{kind}）。消費税10%に端数が出ます。", note)
+
+	def test_a_variant_follows_the_kind_of_its_base_and_points_to_its_own_row(self):
+		note = self.one_note(with_options(variants=[variant(TUNA, TUNA_UP, 1660)], toppings=[]))
+		for words in ("シート「規格」5行目", f"「{TUNA_UP}」", "税抜価格 1660円", "（食品）", "持ち帰り8%で"):
+			self.assertIn(words, note)
+
+	def test_a_topping_without_a_kind_follows_the_dish(self):
+		note = self.one_note(with_options(variants=[], toppings=[topping(TOPPING, 110, target=TUNA)]))
+		for words in ("シート「トッピング・追加」5行目", f"「{TOPPING}」", "税抜加算額 110円", "（食品、対象 1品）"):
+			self.assertIn(words, note)
+		self.assertEqual(self.notes_of(with_options(variants=[], toppings=[topping("チェイサー", 110, target=BEER)])), [])
+
+	def test_a_topping_of_another_kind_follows_its_own(self):
+		data = with_options(variants=[], toppings=[topping("お持ち帰り袋", 110, target=TUNA, kind="非食品")])
+		self.assertEqual(self.notes_of(data), [])
+
+	def test_one_row_of_toppings_for_several_dishes_is_one_note(self):
+		data = with_options(variants=[variant(TUNA, TUNA_UP, 1650)], toppings=[topping(TOPPING, 120, course=COURSE)])
+		self.assertIn("（食品、対象 2品）", self.one_note(data))
+
+	def test_a_row_of_toppings_over_food_and_alcohol_is_judged_by_each_kind(self):
+		menu = rows(dish(TUNA, COURSE, "食品", KITCHEN_SUSHI, 1000), dish(BEER, COURSE, "酒類", KITCHEN_MAIN, 500))
+		data = pack(menu=menu, toppings=rows(topping(TOPPING, 110, course=COURSE)))
+		self.assertIn("（食品、対象 1品）", self.one_note(data))
+
+	def test_a_note_stops_nothing_and_changes_nothing_of_what_is_written(self):
+		even, uneven = importer.plan_menu(self.food(500)), importer.plan_menu(self.food(455))
+		self.assertEqual(verbs(uneven), verbs(even))
+		result = importer.apply_menu(self.food(455))
+		self.assertEqual(result.errors, [])
+		self.assertEqual(len(result.notes), 1, result.notes)
+		self.assertEqual(rate_of(TUNA), 455)
+
+	def test_the_plan_prints_the_note_with_its_mark(self):
+		from ury.setup.datapack import shell
+
+		result = importer.plan_menu(self.food(455))
+		text = shell.format_plan(shell.PackPlan(steps=[shell.Step("menu", result)]))
+		self.assertIn("※ " + result.notes[0], text.split("\n"))
+		self.assertNotIn("✗", text)
+

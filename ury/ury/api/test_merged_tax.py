@@ -294,3 +294,61 @@ class TestMergedBillMoneyAndNumbers(TestMergedTaxIsRoundedOnce):
 		with as_user(CASHIER):
 			combined = preview_order_totals(self.first, 10)["rounded_total"]
 		self.assertEqual(first.rounded_total + second.rounded_total, combined)
+
+
+class TestPaidMergedReceiptKeepsItsAmounts(URYFlowTestCase):
+	"""A paid merged bill printed again says what was paid, whatever the rounding of the shop is set to now: the receipt
+	adds up the SAVED tax of the two bills (it calculated the pair again with the current setting, so a bill paid at
+	1,501 yen was printed again as 1,502)."""
+
+	# one dish and two of it: 1,365 together, 10% is 136.5, so the setting decides the last yen (1,005 + 1,005 does not)
+	UNIT = 455
+
+	def setUp(self):
+		super().setUp()
+		original = frappe.db.get_value("Item Price", {"item_code": FOOD_ITEM, "selling": 1}, "price_list_rate")
+		self.addCleanup(self._set_price, original)
+		self._set_price(self.UNIT)
+		mode = frappe.db.get_value("POS Profile", POS_PROFILE, "custom_tax_rounding")
+		self.addCleanup(self._set_rounding, mode)
+		self._set_rounding("Round Down")
+		refresh_receipt_format()
+		frappe.db.commit()
+		open_pos(CASHIER)
+		self.first = place_order(CASHIER, [(FOOD_ITEM, 1)], table=TABLES[0])
+		self.second = place_order(CASHIER, [(FOOD_ITEM, 2)], table=TABLES[1])
+		made = frappe.db.get_value("POS Invoice", self.first, "creation")
+		frappe.db.set_value("POS Invoice", self.second, "creation", add_to_date(made, seconds=1), update_modified=False)
+		with as_user(CASHIER):
+			merge_bills(self.first, self.second)
+
+	_set_price = TestMergedTaxIsRoundedOnce._set_price
+	_pay = TestMergedTaxIsRoundedOnce._pay
+
+	def _set_rounding(self, mode):
+		frappe.db.set_value("POS Profile", POS_PROFILE, "custom_tax_rounding", mode)
+		frappe.db.commit()
+		frappe.clear_document_cache("POS Profile", POS_PROFILE)
+
+	def _assert_printed(self, tax, total, not_printed):
+		for invoice in (self.first, self.second):
+			page = text(render(invoice))
+			self.assertIn(f"消費税等 10% | {tax}", page)
+			self.assertIn(f"合計（税込） | {total}", page)
+			for amount in not_printed:
+				self.assertNotIn(amount, page)
+
+	def test_a_change_of_the_rounding_does_not_change_a_paid_merged_receipt(self):
+		self._pay(self.first, 1501)
+		self._assert_printed("¥136", "¥1,501", ["¥137", "¥1,502"])
+		for mode in ("Round Up", "Round Half Up"):
+			with self.subTest(mode=mode):
+				self._set_rounding(mode)
+				self._assert_printed("¥136", "¥1,501", ["¥137", "¥1,502"])
+
+	def test_a_bill_paid_rounded_up_keeps_its_amounts_when_the_shop_cuts_down_again(self):
+		self._set_rounding("Round Up")
+		self._pay(self.first, 1502)
+		self._set_rounding("Round Down")
+		self._assert_printed("¥137", "¥1,502", ["¥136", "¥1,501"])
+

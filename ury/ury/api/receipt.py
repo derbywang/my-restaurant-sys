@@ -80,9 +80,12 @@ def jp_receipt_data(doc):
 			}
 		)
 
-	merged_tax = _merged_tax_of_rates(invoices, rates) if len(invoices) > 1 else None
+	# A paid merged bill prints what was saved and paid: the payment has already shared the tax, rounded once, over the two
+	# bills (`apply_pair_tax`). Working it out again would use the rounding the shop has set NOW, not the one of the sale.
+	settled = all(invoice.docstatus == 1 for invoice in invoices)
+	merged_tax = _merged_tax_of_rates(invoices, rates) if len(invoices) > 1 and not settled else None
 	if merged_tax:
-		# two bills handed over as one: the tax of each rate is rounded once for the merged taxable amount
+		# two bills not paid yet, handed over as one: the tax of each rate is rounded once for the merged taxable amount
 		for rate, tax in merged_tax.items():
 			rates[rate]["tax"] = tax
 

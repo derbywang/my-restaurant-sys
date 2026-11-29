@@ -441,4 +441,19 @@ reset; mkhealth "$START" 96 "" "100" "4000"; mkorders "2026-12-14 09:00:00" 300 
 code=$(report conclusion --to "2026-12-18 08:00:00")
 ok "report/lan: a log from before this check -> not judged, exit 0" '[ "$code" = 0 ] && ! grep -q "服务器地址和 LAN_IP 不一致" "$T/rep"'
 
+# ------------------------------------------------------------------ https behind the proxy (Secure cookies)
+# Reads the two files only (comment lines left out). What nginx and gunicorn really do is checked on a server.
+backend_block() { awk '/^  backend:[[:space:]]*$/ {f = 1; next} f && /^  [^ #]/ {f = 0} f' "$here/compose.ury.yaml" | grep -v '^[[:space:]]*#'; }
+webserver_block() { awk '/location @webserver/ {f = 1} f {print} f && /^\t}/ {exit}' "$here/nginx-template.conf" | grep -v '^[[:space:]]*#'; }
+ok "https: the backend trusts the proxy's X-Forwarded-Proto (without it the cookies have no Secure flag)" \
+	'backend_block | grep -qE "^      FORWARDED_ALLOW_IPS: \"\*\"[[:space:]]*$"'
+ok "https: the backend takes no SCRIPT_NAME-like header from the proxy (it would cut the front off the path)" \
+	'backend_block | grep -qE "^      GUNICORN_CMD_ARGS: \"--forwarder-headers=\"[[:space:]]*$"'
+ok "https: GUNICORN_CMD_ARGS is written once in the whole file (a second one would replace it)" \
+	'[ "$(grep -v "^[[:space:]]*#" "$here/compose.ury.yaml" | grep -c GUNICORN_CMD_ARGS)" = 1 ]'
+ok "https: the backend publishes no port (\"*\" above relies on it)" '[ -n "$(backend_block)" ] && ! backend_block | grep -qE "^    (ports|network_mode):"'
+ok "https: nginx passes X-Forwarded-Proto to the backend" 'webserver_block | grep -qF "proxy_set_header X-Forwarded-Proto \$proxy_x_forwarded_proto;"'
+ok "https: nginx removes the client's X-Forwarded-Ssl" 'webserver_block | grep -qF "proxy_set_header X-Forwarded-Ssl \"\";"'
+ok "https: nginx removes the client's X-Forwarded-Protocol" 'webserver_block | grep -qF "proxy_set_header X-Forwarded-Protocol \"\";"'
+
 echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

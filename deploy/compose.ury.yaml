@@ -53,6 +53,18 @@ services:
 
   backend:
     mem_limit: 1800m
+    environment:
+      # gunicorn believes X-Forwarded-Proto only from the addresses listed here (default: this machine only), and nginx
+      # is another container: without this Frappe takes the tunnel's https requests for http, and its cookies have no
+      # Secure flag (docs/deploy/server-setup.md 5.5). "*" because this gunicorn matches exact addresses only and the
+      # containers' addresses change. It relies on the backend's port NOT being published: never add `ports:` here.
+      FORWARDED_ALLOW_IPS: "*"
+      # Goes with the line above. A trusted address may also send headers named like SCRIPT_NAME (gunicorn's
+      # forwarder_headers), and SCRIPT_NAME cuts the front off the path: "/order/api/..." then runs "/api/...", past a
+      # rule that allows only /order. Empty: no such header is taken. gunicorn itself reads this variable; the options
+      # on the command line of the image's start.sh win over it, and they do not include this one. When another gunicorn
+      # option is needed here, add it to this same line: a second line with this name would replace this one.
+      GUNICORN_CMD_ARGS: "--forwarder-headers="
 
   websocket:
     mem_limit: 256m

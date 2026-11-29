@@ -534,17 +534,18 @@ CPU 是 Intel Core i5（具体型号待告知，1.0 节 ⑤ 第 6 步的输出�
 
 ## 4. nginx
 
-用 frappe_docker 镜像里的 nginx，只换模板：`deploy/nginx-template.conf`（挂载在 `compose.ury.yaml` 里）。它是 frappe_docker 模板（提交 `fbf76ed`）的副本，只有两处改动，都标了 `ury:`：
+用 frappe_docker 镜像里的 nginx，只换模板：`deploy/nginx-template.conf`（挂载在 `compose.ury.yaml` 里）。它是 frappe_docker 模板（提交 `fbf76ed`）的副本，只有三处改动，都标了 `ury:`：
 
 1. **ury 的构建文件长缓存**：`/assets/ury/(order|pos|mosaic|ury)/assets/` 下的文件名带哈希，`Cache-Control: public, max-age=31536000, immutable`；并重新 `include` 安全头（nginx 的规则：有自己的 `add_header` 的 `location` 不继承上一层的）。设计 9.2.1。
 2. **访问日志带耗时**（`rt=<秒>`）：`health.sh` 用它统计下单用了多久（`operations.md` 第 5 节）。
+3. **发给后台前清掉 `X-Forwarded-Ssl` 和 `X-Forwarded-Protocol`**（2026-11-29）：后台也把这两个头当作“是不是 https”的依据（见 5.5），只让 `X-Forwarded-Proto` 说了算。客户端发来互相矛盾的值时，后台会回 400。
 
 模板里本来就有、不用改的【已读代码】：
 
 | 需要的 | 模板里的做法 |
 |---|---|
 | `/socket.io` 转发 | 有，转到 `websocket:9000`，带 `Upgrade` 头 |
-| `X-Forwarded-Proto` | 上游带了 `https` 就原样传给 Frappe（`map $http_x_forwarded_proto`），否则用 `$scheme`。设计 9.2 第 5 项担心的"被覆盖"**不成立** |
+| `X-Forwarded-Proto` | 上游带了 `https` 就原样传给后台（`map $http_x_forwarded_proto`），否则用 `$scheme`。设计 9.2 第 5 项担心的"被覆盖"**不成立**。**但只传到不够**：后台的 gunicorn 要信任 nginx 才会采用它（5.5） |
 | 站点识别 | `X-Frappe-Site-Name: ${FRAPPE_SITE_NAME_HEADER}`，我们填站点名，所以不管浏览器用 `ury.lan` 还是 `order.smst.app`，应答的都是那个站点 |
 | 真实 IP | `set_real_ip_from` / `real_ip_header`，由 `.env` 的 `UPSTREAM_REAL_IP_*` 填 |
 
@@ -617,7 +618,30 @@ Tunnel → Public Hostname → 添加：
 
 ### 5.5 整体验证（`launch-plan.md` 2.8 第 5 步）
 
-用手机流量（不连店内 Wi-Fi）：① 扫一张二维码，打开的是 `https://order.smst.app/order/?t=…`，无证书警告；② 页面是点餐页或「未開放」；③ 5.3 的拦截生效；④ `curl -I` 看 `Cache-Control: no-store`，`CF-Cache-Status` 不是 `HIT`；⑤ 浏览器开发者工具里 Cookie 有 `Secure` 标记（说明 `X-Forwarded-Proto: https` 传到了 Frappe；没有的话，在 Tunnel 的公共主机名设置里找 HTTP 设置，确认它带这个头）；⑥ `deploy_check` 的 `self ordering profile` 没有 FAIL。
+用手机流量（不连店内 Wi-Fi）：① 扫一张二维码，打开的是 `https://<公開ホスト名>/order/?t=…`，无证书警告；② 页面是点餐页或「未開放」；③ 5.3 的拦截生效；④ `curl -I` 看 `Cache-Control: no-store`，`CF-Cache-Status` 不是 `HIT`；⑤ 浏览器开发者工具里 `sid` 这个 Cookie 有 `Secure` 标记（只看这一列，**不要复制 Cookie 的值**）；⑥ `deploy_check` 的 `self ordering profile` 没有 FAIL。
+
+**⑤ 没有 `Secure` 时看哪里（2026-11-29 订正：以前只写了去查 Tunnel 的设置，不完整）。** Frappe 只在它认为请求是 https 时给 Cookie 加 `Secure`（`frappe/auth.py` 的 `set_cookie`）。要三段都对：
+
+| 段 | 要满足 | 状态 |
+|---|---|---|
+| cloudflared → nginx | 请求带 `X-Forwarded-Proto: https` | 【待服务器】 |
+| nginx → 后台 | 原样传过去（第 4 节） | 【已读代码】 |
+| 后台的 gunicorn | 信任来自 nginx 容器的这个头：`compose.ury.yaml` 里 `backend` 的 `FORWARDED_ALLOW_IPS: "*"`。默认只信任本机地址，而 nginx 是另一个容器；正式环境的 Frappe 也不用 `ProxyFix`（只有 `bench serve --proxy` 用） | 【已读代码】；开发容器里用临时 gunicorn 复现过：不设时带着 `https` 头也没有 `Secure`，设了才有；`http` 或不带头时都没有。【待服务器】 |
+
+- 2026-11-29 在演练服务器上经 Tunnel 看到 `sid` 没有 `Secure`，当时还没有这个设置。**加了设置以后还没有在服务器上验证。**
+- `"*"` 的意思是能直接连到 `backend:8000` 的来源都被信任。**`backend` 的端口不能对外发布**（`deploy/test.sh` 会检查 `compose.ury.yaml`）。
+- **和 `"*"` 一起必须有 `GUNICORN_CMD_ARGS: "--forwarder-headers="`。** 受信任的来源还能发 `SCRIPT_NAME` 这类带下划线的头（gunicorn 的 `forwarder_headers`，默认 `SCRIPT_NAME,PATH_INFO`），`SCRIPT_NAME` 会把路径前面一段去掉。开发容器实测（直接发给临时 gunicorn）：只有 `"*"` 时，请求 `/order/api/method/ping` 带 `SCRIPT_NAME: /order`，**执行了 `ping`**，只允许 `/order` 的路径规则会被绕过；加上这个设置后没有执行。`PATH_INFO` 头在实测里没有改变结果。nginx 默认丢弃带下划线的请求头（模板和镜像文件里没有改这个默认值；【待服务器】），所以这是第二层。
+  - `GUNICORN_CMD_ARGS` 是 gunicorn 自己读的环境变量，整个字符串是一个值。镜像的 `start.sh` 命令行里的选项优先于它，其中没有 `--forwarder-headers`。**以后要加别的 gunicorn 选项，写进同一行**，不要在别处再定义一次（会整个覆盖）。
+  - `GUNICORN_WORKERS` / `GUNICORN_THREADS` / `GUNICORN_TIMEOUT` 是另一回事：`start.sh` 读它们，转成命令行选项。
+  - 在服务器上验证（只输出 `pong` 的次数，应依次为 `1`、`0`；经 nginx，在服务器本机运行）：
+
+        curl -s http://127.0.0.1/api/method/ping | grep -c pong
+        curl -s -H 'SCRIPT_NAME: /order' http://127.0.0.1/order/api/method/ping | grep -c pong
+
+- 店内的 http 网址：nginx 传的是 `http`，Cookie 不带 `Secure`，登录照常（按代码和复现；【待服务器】）。
+- 在服务器上只看个数、不显示 Cookie（第一个数是 `sid` 的条数，第二个是其中带 `Secure` 的；应为 `1 1`，去掉 `-H` 那一段应为 `1 0`）：
+
+      curl -s -D - -o /dev/null -H 'X-Forwarded-Proto: https' http://127.0.0.1/api/method/ping | tr -d '\r' | awk 'tolower($0) ~ /^set-cookie: sid=/ {n++; if (tolower($0) ~ /; *secure/) s++} END {print n+0, s+0}'
 
 ---
 

@@ -885,6 +885,7 @@ class TestQRPickup(unittest.TestCase):
     def test_get_customer_order_pickup_code_present_before_order(self, mock_resolve_session, _mock_ordering_state):
         session = MagicMock()
         session.invoice = None
+        session.table = None  # a pickup session has no table
         mock_resolve_session.return_value = session
 
         result = get_customer_order("session-token")

@@ -130,6 +130,25 @@ def _open_table_state(table, profile):
     return row
 
 
+def _in_the_current_opening(session, profile):
+    """A session without a table always; a table session only while the table is open in the very opening the session was
+    made in. Used for the table's order and for the session's length."""
+    if not session.table:
+        return True
+    state = _open_table_state(session.table, profile)
+    return bool(state and session.table_opening == state.self_order_opening)
+
+
+# the profile's switch for each kind of QR code, by the source of a session made with such a code
+QR_SWITCHES = {"QR Table": "enable_qr_table_ordering", "QR Pickup": "enable_qr_pickup_ordering"}
+
+
+def _switched_off_for_this_session(session, profile):
+    """The profile's switch for the kind of QR code the session was made with is off (a tablet or kiosk has none here)."""
+    switch = QR_SWITCHES.get(session.source)
+    return bool(switch) and not profile.get(switch)
+
+
 def _require_open_store(profile):
     if not branch_is_open(profile.branch):
         _fail("Store closed", _("We are not open right now."))
@@ -412,7 +431,11 @@ def _resolve_session(session_token, require_open=True):
                     )
 
         _follow_the_open_part(session)
-        _keep_alive(session)
+        # the length of a table session follows its table's opening
+        if require_open or _in_the_current_opening(
+            session, frappe.get_doc("URY Self Ordering Profile", session.ordering_profile)
+        ):
+            _keep_alive(session)
 
     return session
 
@@ -856,10 +879,8 @@ def _ordering_state(session):
         profile = frappe.get_doc("URY Self Ordering Profile", session.ordering_profile)
         if not branch_is_open(profile.branch):
             return "store_closed"
-        if session.table:
-            state = _open_table_state(session.table, profile)
-            if not state or session.table_opening != state.self_order_opening:
-                return "table_closed"
+        if _switched_off_for_this_session(session, profile) or not _in_the_current_opening(session, profile):
+            return "table_closed"
     return "open"
 
 
@@ -871,8 +892,13 @@ def _customer_order(session):
     # A session that has not ordered yet is shown the order its dishes would go on (the open order of the
     # table that is not printed, the same rule as when it orders and as the total of the cart): the guests
     # of one table share an order. The printed order of the last guests is never one.
+    # The table's order belongs to the opening the session was made in.
     with _elevated():
-        name = session.invoice or (_invoice_to_add_to(session.table) if session.table else None)
+        name = session.invoice
+        if not name and session.table:
+            profile = frappe.get_doc("URY Self Ordering Profile", session.ordering_profile)
+            if _in_the_current_opening(session, profile):
+                name = _invoice_to_add_to(session.table)
         if not name:
             return {**empty, "state": "none"}
         invoice = frappe.get_doc("POS Invoice", name)
@@ -1041,6 +1067,8 @@ def _add_customer_items(session, items, age_confirmed=0):
 
     if not profile.enabled:
         frappe.throw(_("Ordering is currently unavailable"), frappe.ValidationError)
+    if _switched_off_for_this_session(session, profile):
+        _fail("Table closed", _("This table is not open for ordering yet. Please ask the staff."), frappe.PermissionError)
     if session.invoice and not profile.allow_add_to_running_table:
         frappe.throw(_("Adding further items to this order is not allowed"), frappe.ValidationError)
 

@@ -211,11 +211,11 @@ CPU 是 Intel Core i5（具体型号待告知，1.0 节 ⑤ 第 6 步的输出�
       --file=images/custom/Containerfile .
 
 - Python 3.14、Node 24、MariaDB 11.8 和开发环境一致（开发环境是 Python 3.14.10、Node 24.22、MariaDB 11.8.6）。
-- **前端会在构建里一起生成**：`Containerfile` 用 `bench init --apps_path=apps.json`，装每个应用时会构建它的前端；ury 的 `package.json` 的 `build` 会依次构建 mosaic、pos、frontend、self-order。【待服务器】构建完确认四个画面都在：
+- **前端会在构建里一起生成**：`Containerfile` 用 `bench init --apps_path=apps.json`，装每个应用时会构建它的前端；ury 的 `package.json` 的 `build` 会依次构建 mosaic、pos、frontend、self-order。构建完确认四个画面都在。查应用目录里的构建结果，不查 `sites/assets`（它是容器启动时才建立的链接）。【2026-11-30 服务器：`apps/ury/ury/public` 下四个目录存在；下面这条命令整体：待服务器】
 
-      docker run --rm ury:deploy-2026-12-01 bash -c 'ls sites/assets/ury/order/index.html sites/assets/ury/pos sites/assets/ury/mosaic sites/assets/ury/ury && ls apps/ury/ury/www/order.html'
+      docker run --rm --entrypoint sh ury:deploy-2026-12-01 -c 'cd /home/frappe/frappe-bench/apps/ury/ury && n=0; for f in public/order/index.html public/pos/index.html public/ury/index.html public/mosaic/index.html www/order.html www/pos.html www/ury.html www/mosaic.html; do if test -s $f; then n=$((n+1)); else echo "missing: $f"; fi; done; echo "built=$n/8"'
 
-  少了哪个，那个画面就是空白页。
+  期望 `built=8/8`；少了哪个，那个画面就是空白页。
 - **内存**【估计】：构建时 yarn 和 vite 同时吃内存，峰值估计 3～4 GB。8 GB 的机器上：
   1. **先停掉服务再构建**（第一次构建时本来就没有服务在跑；以后更新是闭店后做）：`docker compose ... stop`，建完再起。
   2. 仍然不够（构建被杀，`dmesg | grep -i "out of memory"` 有记录）：临时加交换区 `sudo fallocate -l 4G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2`，建完 `sudo swapoff /swapfile2 && sudo rm /swapfile2`。会慢，但能过。

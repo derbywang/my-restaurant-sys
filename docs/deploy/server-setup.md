@@ -538,7 +538,7 @@ CPU 是 Intel Core i5（具体型号待告知，1.0 节 ⑤ 第 6 步的输出�
 
 1. **ury 的构建文件长缓存**：`/assets/ury/(order|pos|mosaic|ury)/assets/` 下的文件名带哈希，`Cache-Control: public, max-age=31536000, immutable`；并重新 `include` 安全头（nginx 的规则：有自己的 `add_header` 的 `location` 不继承上一层的）。设计 9.2.1。
 2. **访问日志带耗时**（`rt=<秒>`）：`health.sh` 用它统计下单用了多久（`operations.md` 第 5 节）。
-3. **发给后台前清掉 `X-Forwarded-Ssl` 和 `X-Forwarded-Protocol`**（2026-11-29）：后台也把这两个头当作“是不是 https”的依据（见 5.5），只让 `X-Forwarded-Proto` 说了算。客户端发来互相矛盾的值时，后台会回 400。
+3. **发给后台前清掉 `X-Forwarded-Ssl` 和 `X-Forwarded-Protocol`**（2026-11-29）：后台也把这两个头当作“是不是 https”的依据（见 5.5），只让 `X-Forwarded-Proto` 说了算。客户端发来互相矛盾的值时，后台会回 400。同一处也清掉 `X-Ury-Entrance`：这是公开入口的标记，店内入口的请求一律不带（公开入口还没做）。
 4. **`/socket.io` 的 `Origin`**（2026-12-01）：浏览器带来的原样传给实时服务；请求没带时（浏览器对本站地址的 GET 不带），用访问的地址拼出来。这样用店内地址、别的名字或端口转发打开画面，实时推送都能连上（4.1）。
 
 模板里本来就有、不用改的【已读代码】：
@@ -561,7 +561,135 @@ CPU 是 Intel Core i5（具体型号待告知，1.0 节 ⑤ 第 6 步的输出�
 
 **改了模板之后**：`dc up -d --force-recreate frontend frontend-staging`（模板在容器启动时展开，改了文件不重建容器不生效）。
 
-### 4.1 实时推送的 `Origin`：切换、确认、回滚【已读代码；开发机上用模拟请求头直接发给实时服务试过；nginx 部分待服务器】
+### 4.0 打标签前的事前试验：用临时 nginx 容器试新模板【2026-12-01 实服务器确认过】
+
+**结果（2026-12-01，排练服务器上的真 nginx；试的是提交 `cefb979` 里的模板，哈希 `15050ea32c12a88a7797c3a4b214fea7f5bd700ab3c5b54894a7f210d9551b4a`）：**
+
+| 请求 | 新模板 | 对照：现在的（旧）模板 |
+|---|---|---|
+| 有 `Origin`（和访问地址一致） | 过了 `Origin` 检查（没带登录信息，停在下一步） | `Invalid origin` |
+| 没有 `Origin` | 同上 | `Invalid origin` |
+| 别的网站的 `Origin` | `Invalid origin` | `Invalid origin` |
+
+经临时容器访问后台正常。
+
+**清理和现有服务（2026-12-01 确认）：** `ury-origin-test` 已删除（不存在）；8090 没有被占用；模板临时文件和记录文件已删除；经现有入口的 `ping` 正常。第 13 步的启动时间快照比对**没能做**（记录文件已经先删掉了），改看各容器的运行时长：业务服务 7 个约 30 小时（从 11/30 换镜像起），两个 redis 和数据库约 2 天。当天没有重启过。
+
+**什么时候要重做：** 这次确认的是当时那一版模板。打标签前模板里的 `/socket.io` 部分、`map` 或 `server` 块再有改动（例如加公开入口的 `server` 块），要用**最后的版本**重做一遍。第 5 步核对的哈希和结果记在一起，才知道试过的是哪一版。
+
+目的：打标签**之前**，用服务器上真的 nginx（和现在入口容器同一个镜像）跑新模板，确认 4.1 的三种请求。**正在运行的服务和设置不改**：另起一个名字固定的临时容器 `ury-origin-test`，只发布到服务器本机的 8090；它接入同一个 Docker 网络，访问现有的 `backend` 和 `websocket`。
+
+位置：除第 4 步外都在服务器（同一个 SSH 窗口，变量在第 6 步之后一直要用）。合计约 15～20 分钟【估计】。
+
+| 步 | 做什么 | 读 / 写 | 时间 | 预期 | 停止条件 |
+|---|---|---|---|---|---|
+| 1 | 记下现在各容器的启动时间 | 写：`ury` 用户目录里一个临时文件 | 1 分 | 显示行数（和运行中的容器数一致） | `dc ps` 里已经有服务不是运行状态 |
+| 2 | 看可用内存 | 读 | 1 分 | 一个数字，≥ 500（MB） | 小于 500 |
+| 3 | 确认 8090 和容器名没被占用 | 读 | 1 分 | `0`、`0` | 任何一个不是 `0`（换端口前先商量；同名容器先弄清是什么，不要直接删） |
+| 4 | 把新模板从开发电脑传到服务器 | 写：`ury` 用户目录里一个文件 | 3 分 | 传输完成 | 传输报错 |
+| 5 | 核对文件内容 | 读（改这个临时文件的权限） | 1 分 | 哈希和开发机的一致 | 不一致（不要往下做） |
+| 6 | 取镜像、网络、站点名 | 读 | 1 分 | `img=ok net=ok site=<在用站点>` | 任何一项是空的 |
+| 7 | 起临时容器 | 写：多一个容器（和它的匿名卷） | 1 分 | 一串容器 ID | 命令报错 |
+| 8 | 看它在运行、配置通过 | 读 | 1 分 | `running`；`syntax is ok`、`test is successful` | 不是 `running`，或没有这两行 |
+| 9 | 经临时容器访问后台 | 读 | 1 分 | `1` | `0` |
+| 10 | 三种握手请求 | 读（不带登录信息） | 3 分 | 见下面的表 | 任何一条不同或没有输出 |
+| 11 | （对照，可选）同一做法换成现在的旧模板 | 写：换一个临时容器 | 3 分 | 三条都是 `Invalid origin` | `/opt/ury/app` 已经检出到新版本（那样就不是旧模板，跳过这一步）；其余同第 7、8 步 |
+| 12 | 删除临时容器和临时文件 | 写：删除本节新建的东西 | 2 分 | 见命令后的预期 | — |
+| 13 | 确认现有服务没有变化 | 读 | 2 分 | `unchanged`；`0`、`0`；`1` | 出现差异行：回报，不要自己重启任何东西 |
+
+    # 1
+    docker inspect -f '{{.Name}} {{.State.StartedAt}}' $(docker ps -q) | sort > ~/origin-pretest-before.txt; wc -l < ~/origin-pretest-before.txt
+
+    # 2
+    free -m | awk '/^Mem:/ {print $7}'
+
+    # 3（第一个数：监听 8090 的个数；第二个数：同名容器的个数）
+    ss -ltn | awk '{print $4}' | grep -c ':8090$'
+    docker ps -a --format '{{.Names}}' | grep -cx ury-origin-test
+
+第 4 步（Windows PowerShell，在放着开发机 `deploy/nginx-template.conf` 副本的目录里。**不需要推送**，直接传文件）：
+
+    scp -i $env:USERPROFILE\.ssh\ury_server .\nginx-template.conf ury@<服务器地址>:nginx-new.conf
+
+    # 5（哈希要和开发机上 sha256sum deploy/nginx-template.conf 的值一致）
+    chmod 644 ~/nginx-new.conf; sha256sum ~/nginx-new.conf | cut -c1-64
+
+    # 6
+    IMG=$(docker inspect --format '{{.Config.Image}}' "$(dc ps -q frontend)")
+    NET=$(docker inspect --format '{{range $k, $v := .NetworkSettings.Networks}}{{println $k}}{{end}}' "$(dc ps -q backend)" | head -n 1)
+    SITE=$(sed -n 's/^ACTIVE_SITE=//p' /opt/ury/frappe_docker/.env | tail -n 1 | tr -d ' "\r')
+    echo "img=${IMG:+ok} net=${NET:+ok} site=$SITE"
+
+    # 7（跳过镜像的总入口脚本，只跑 nginx 的启动脚本；不挂载 sites 卷）
+    docker run -d --name ury-origin-test --network "$NET" -p 127.0.0.1:8090:8080 --memory 128m \
+      -e BACKEND=backend:8000 -e SOCKETIO=websocket:9000 -e FRAPPE_SITE_NAME_HEADER="$SITE" \
+      -v "$HOME/nginx-new.conf:/templates/nginx/frappe.conf.template:ro" \
+      --entrypoint nginx-entrypoint.sh "$IMG"
+
+    # 8
+    sleep 3; docker inspect -f '{{.State.Status}}' ury-origin-test
+    docker exec ury-origin-test nginx -t
+
+    # 9
+    curl -s http://127.0.0.1:8090/api/method/ping | grep -c pong
+
+    # 10（只输出实时服务的一句话）
+    probe() {  # $1 = 要带的 Origin，空字符串 = 不带
+      local u="http://127.0.0.1:8090/socket.io/?EIO=4&transport=polling" sid
+      sid=$(curl -s ${1:+-H "Origin: $1"} "$u" | sed -n 's/.*"sid":"\([^"]*\)".*/\1/p')
+      curl -s -o /dev/null ${1:+-H "Origin: $1"} -H 'Content-Type: text/plain;charset=UTF-8' --data-binary "40/$SITE," "$u&sid=$sid"
+      curl -s ${1:+-H "Origin: $1"} "$u&sid=$sid" | grep -o '"message":"[^"]*"'
+    }
+    probe http://127.0.0.1:8090     # 1 有 Origin（和访问地址一致）
+    probe ""                        # 2 没有 Origin
+    probe http://other.example      # 3 别的网站的 Origin
+
+| # | 预期 |
+|---|---|
+| 1、2 | `"message":"Missing cookie and authorization header. …"`（过了 `Origin` 检查） |
+| 3 | `"message":"Invalid origin"` |
+
+    # 11（可选对照）：删掉临时容器，用服务器现在的旧模板（只读挂载）再起一次，再发同样的三种请求
+    # 先确认检出还是旧版本：下面这条应当没有输出（有 ury_socket_origin 就说明模板已经是新的，跳过本步）
+    grep ury_socket_origin /opt/ury/app/deploy/nginx-template.conf
+    docker rm -f -v ury-origin-test
+    docker run -d --name ury-origin-test --network "$NET" -p 127.0.0.1:8090:8080 --memory 128m \
+      -e BACKEND=backend:8000 -e SOCKETIO=websocket:9000 -e FRAPPE_SITE_NAME_HEADER="$SITE" \
+      -v /opt/ury/app/deploy/nginx-template.conf:/templates/nginx/frappe.conf.template:ro \
+      --entrypoint nginx-entrypoint.sh "$IMG"
+    sleep 3
+    probe http://127.0.0.1:8090     # 三条都应是 Invalid origin
+    probe ""
+    probe http://other.example
+
+    # 12（-v 只删这个容器自己的匿名卷）
+    docker rm -f -v ury-origin-test
+    rm ~/nginx-new.conf
+
+    # 13
+    docker inspect -f '{{.Name}} {{.State.StartedAt}}' $(docker ps -q) | sort | diff ~/origin-pretest-before.txt - && echo unchanged
+    ss -ltn | awk '{print $4}' | grep -c ':8090$'; docker ps -a --format '{{.Names}}' | grep -cx ury-origin-test
+    curl -s http://127.0.0.1/api/method/ping | grep -c pong
+    rm ~/origin-pretest-before.txt     # 只在前面都符合预期时删：比对做完之前不要删
+
+**快照比对做不了时的代替办法**（例如记录文件已经删掉）：看各容器已经运行了多久。**不应有任何一个比今天的试验开始得晚**（运行时长比“试验开始到现在”短 = 试验开始以后重启过）。有这样的容器就回报，不要自己重启任何东西。
+
+    docker ps --format '{{.Names}}  {{.Status}}'
+
+这个办法只能看出有没有重启过，不如启动时间比对精确。
+
+#### ⛔ 中途失败时怎么停（只在上面某一步不符合预期时执行）
+
+    # 只看错误行，地址隐藏
+    docker logs ury-origin-test 2>&1 | grep -iE 'emerg|\[error\]' | tail -n 5 | sed -E 's/([0-9]{1,3}\.){3}[0-9]{1,3}/<ip>/g'
+    # 停掉并删除临时容器
+    docker rm -f -v ury-origin-test
+
+然后做第 13 步确认现有服务没有变化，把结果报回来。**只操作 `ury-origin-test` 这一个名字**；不要对 `dc` 管理的容器做 `stop`、`restart`、`up`。
+
+**这个试验不能代替的：** 带登录的连接、浏览器里的 `connected: true`、提示音和换桌后的显示（切换后按 4.1 做实机确认）。临时容器的日志里有地址，不要贴出来。
+
+### 4.1 实时推送的 `Origin`：切换、确认、回滚【真 nginx 上的三种请求 2026-12-01 已在临时容器确认（4.0）；切换本身和实机确认待服务器】
 
 实时服务比较 `Origin` 和 `Host` 的主机名（`frappe/realtime/middlewares/authenticate.js`），不一致时回 `Invalid origin`。
 
@@ -610,7 +738,7 @@ CPU 是 Intel Core i5（具体型号待告知，1.0 节 ⑤ 第 6 步的输出�
 | 2 | 同上 | 同上 |
 | 3 | `Invalid origin` | 别的网站的请求被拒绝 |
 
-切换前用旧模板跑同样三条可以做对照：**按代码推断**三条都是 `Invalid origin`。任何一条和预期不同，或什么都没输出，就停下。
+旧模板下这三条都是 `Invalid origin`（2026-12-01 用临时容器确认，4.0），切换前跑一遍可以做对照。任何一条和预期不同，或什么都没输出，就停下。
 
 **公开入口再确认一次**：`/socket.io` 由 5.3 的规则 ① 挡在 Cloudflare（模板本身不区分入口）。切换后，在**已经通过 Access** 的手机浏览器里打开 `https://<公開ホスト名>/socket.io/?EIO=4&transport=polling`。预期：Cloudflare 的拦截页面。**出现带 `sid` 的一行文字 = 没挡住，停下**。没通过 Access 时只会看到登录页，不能当作确认。只记录“挡住 / 没挡住”，不抄网址。以后放宽 Access 时再确认一次。
 

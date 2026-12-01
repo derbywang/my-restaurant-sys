@@ -472,5 +472,7 @@ ok "realtime: nothing else takes the place of an Origin, so one of another site 
 ok "realtime: the realtime server gets the Host the Origin is compared with" 'socket_block | grep -qF "proxy_set_header Host \$host;"'
 ok "realtime: the rule of the public host name does not let /socket.io through (server-setup.md 5.3)" \
 	'public_rule | grep -qF "http.request.uri.path" && ! public_rule | grep -qi "socket"'
+ok "public entrance: nginx takes its mark off the requests of the shop's entrances (the name in ury/public_entrance.py)" \
+	'name=$(sed -n "s/^ENTRANCE_HEADER = \"\(.*\)\"$/\1/p" "$here/../ury/public_entrance.py"); [ -n "$name" ] && webserver_block | grep -qF "proxy_set_header $name \"\";"'
 
 echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

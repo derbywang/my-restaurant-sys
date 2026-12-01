@@ -456,4 +456,21 @@ ok "https: nginx passes X-Forwarded-Proto to the backend" 'webserver_block | gre
 ok "https: nginx removes the client's X-Forwarded-Ssl" 'webserver_block | grep -qF "proxy_set_header X-Forwarded-Ssl \"\";"'
 ok "https: nginx removes the client's X-Forwarded-Protocol" 'webserver_block | grep -qF "proxy_set_header X-Forwarded-Protocol \"\";"'
 
+# ------------------------------------------------------------------ realtime behind the proxy (Origin)
+# Reads the template and the document only. What nginx really sends is checked on a server (server-setup.md 4.1).
+active() { grep -v '^[[:space:]]*#' "$here/nginx-template.conf"; }
+# the entries of the map, one per line, spaces made single
+origin_map() { active | awk '$1 == "map" && $2 == "$http_origin" && $3 == "$ury_socket_origin" {f = 1; next} f && /^}/ {exit} f && NF {$1 = $1; print}'; }
+socket_block() { active | awk '$1 == "location" && $2 == "/socket.io" {f = 1} f {print} f && /^\t}/ {exit}'; }
+# the rule of server-setup.md 5.3 that lists what the public host name lets through
+public_rule() { awk '/^\*\*① / {f = 1} /^\*\*② / {f = 0} f && /^    / {print}' "$here/../docs/deploy/server-setup.md"; }
+ok "realtime: a browser's Origin is passed as it is" 'origin_map | grep -qxF "default \$http_origin;"'
+ok "realtime: without an Origin it is made from the address of the request" \
+	'origin_map | grep -qxF "\"\" \$proxy_x_forwarded_proto://\$http_host;"'
+ok "realtime: nothing else takes the place of an Origin, so one of another site arrives as it is (and is refused)" \
+	'[ "$(origin_map | wc -l)" = 2 ] && [ "$(socket_block | grep -c "proxy_set_header Origin ")" = 1 ] && socket_block | grep -qF "proxy_set_header Origin \$ury_socket_origin;"'
+ok "realtime: the realtime server gets the Host the Origin is compared with" 'socket_block | grep -qF "proxy_set_header Host \$host;"'
+ok "realtime: the rule of the public host name does not let /socket.io through (server-setup.md 5.3)" \
+	'public_rule | grep -qF "http.request.uri.path" && ! public_rule | grep -qi "socket"'
+
 echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

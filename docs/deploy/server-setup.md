@@ -534,17 +534,18 @@ CPU 是 Intel Core i5（具体型号待告知，1.0 节 ⑤ 第 6 步的输出�
 
 ## 4. nginx
 
-用 frappe_docker 镜像里的 nginx，只换模板：`deploy/nginx-template.conf`（挂载在 `compose.ury.yaml` 里）。它是 frappe_docker 模板（提交 `fbf76ed`）的副本，只有三处改动，都标了 `ury:`：
+用 frappe_docker 镜像里的 nginx，只换模板：`deploy/nginx-template.conf`（挂载在 `compose.ury.yaml` 里）。它是 frappe_docker 模板（提交 `fbf76ed`）的副本，只有四处改动，都标了 `ury:`：
 
 1. **ury 的构建文件长缓存**：`/assets/ury/(order|pos|mosaic|ury)/assets/` 下的文件名带哈希，`Cache-Control: public, max-age=31536000, immutable`；并重新 `include` 安全头（nginx 的规则：有自己的 `add_header` 的 `location` 不继承上一层的）。设计 9.2.1。
 2. **访问日志带耗时**（`rt=<秒>`）：`health.sh` 用它统计下单用了多久（`operations.md` 第 5 节）。
 3. **发给后台前清掉 `X-Forwarded-Ssl` 和 `X-Forwarded-Protocol`**（2026-11-29）：后台也把这两个头当作“是不是 https”的依据（见 5.5），只让 `X-Forwarded-Proto` 说了算。客户端发来互相矛盾的值时，后台会回 400。
+4. **`/socket.io` 的 `Origin`**（2026-12-01）：浏览器带来的原样传给实时服务；请求没带时（浏览器对本站地址的 GET 不带），用访问的地址拼出来。这样用店内地址、别的名字或端口转发打开画面，实时推送都能连上（4.1）。
 
 模板里本来就有、不用改的【已读代码】：
 
 | 需要的 | 模板里的做法 |
 |---|---|
-| `/socket.io` 转发 | 有，转到 `websocket:9000`，带 `Upgrade` 头 |
+| `/socket.io` 转发 | 有，转到 `websocket:9000`，带 `Upgrade` 头（`Origin` 一行是我们改的，上面第 4 条） |
 | `X-Forwarded-Proto` | 上游带了 `https` 就原样传给后台（`map $http_x_forwarded_proto`），否则用 `$scheme`。设计 9.2 第 5 项担心的"被覆盖"**不成立**。**但只传到不够**：后台的 gunicorn 要信任 nginx 才会采用它（5.5） |
 | 站点识别 | `X-Frappe-Site-Name: ${FRAPPE_SITE_NAME_HEADER}`，我们填站点名，所以不管浏览器用 `ury.lan` 还是 `order.smst.app`，应答的都是那个站点 |
 | 真实 IP | `set_real_ip_from` / `real_ip_header`，由 `.env` 的 `UPSTREAM_REAL_IP_*` 填 |
@@ -559,6 +560,73 @@ CPU 是 Intel Core i5（具体型号待告知，1.0 节 ⑤ 第 6 步的输出�
     dc logs --tail 3 frontend            # 每行末尾有 rt=0.0xx
 
 **改了模板之后**：`dc up -d --force-recreate frontend frontend-staging`（模板在容器启动时展开，改了文件不重建容器不生效）。
+
+### 4.1 实时推送的 `Origin`：切换、确认、回滚【已读代码；开发机上用模拟请求头直接发给实时服务试过；nginx 部分待服务器】
+
+实时服务比较 `Origin` 和 `Host` 的主机名（`frappe/realtime/middlewares/authenticate.js`），不一致时回 `Invalid origin`。
+
+**切换前（在服务器上）**
+
+1. 确认 2.7 的设置还在（实时服务靠它回头问 web 服务器，不靠 `Origin`）。预期两行：`"webserver_host": "backend"`、`"webserver_port": 8000`。
+
+        dc exec backend grep -E '"webserver_(host|port)"' sites/common_site_config.json
+
+2. 记下现在的版本（回滚要用）：`git -C /opt/ury/app rev-parse --short HEAD`
+3. 用临时容器对**新模板**做 `nginx -t`。不碰正在运行的容器。`<新标签>` 是要部署的标签（先 `fetch`，不用先 `checkout`）。
+
+        # 把新版模板取到一个单独的文件
+        git -C /opt/ury/app show <新标签>:deploy/nginx-template.conf > ~/nginx-new.conf
+        # 现在入口容器用的镜像
+        IMG=$(docker inspect --format '{{.Config.Image}}' "$(dc ps -q frontend)")
+        # 在临时容器里按启动脚本展开模板，最后一步从启动 nginx 换成只检查配置
+        docker run --rm --entrypoint bash -v "$HOME/nginx-new.conf:/templates/nginx/frappe.conf.template:ro" \
+          -e BACKEND=127.0.0.1:8000 -e SOCKETIO=127.0.0.1:9000 -e FRAPPE_SITE_NAME_HEADER=check.localhost "$IMG" \
+          -c 'sed "s/^nginx -g .*/nginx -t/" "$(command -v nginx-entrypoint.sh)" > /tmp/check.sh && grep -qx "nginx -t" /tmp/check.sh && bash /tmp/check.sh'
+
+    预期：`syntax is ok` 和 `test is successful`。**没有这两行就停下，不切换。**
+
+**切换**：新模板随 `/opt/ury/app` 的检出一起到位；入口容器重建后才生效。和换镜像一起做时按 2.4 之后的更新步骤；只换模板时：
+
+    dc up -d --force-recreate frontend frontend-staging
+
+中断：入口容器重建期间所有画面打不开，**按 1～2 分钟安排【估计，没有实测】**，闭店时做。换完 `dc ps` 两个入口容器都在运行。
+
+**切换后：三种请求（在服务器本机运行，只读）。** 用 `127.0.0.1` 访问，正好是“访问地址和站点名不同”的情况。`<在用站点>` 换成 `ACTIVE_SITE` 的值。命令只输出实时服务的一句话。
+
+    SITE=<在用站点>
+    probe() {  # $1 = 要带的 Origin，空字符串 = 不带
+      local u="http://127.0.0.1/socket.io/?EIO=4&transport=polling" sid
+      sid=$(curl -s ${1:+-H "Origin: $1"} "$u" | sed -n 's/.*"sid":"\([^"]*\)".*/\1/p')
+      curl -s -o /dev/null ${1:+-H "Origin: $1"} -H 'Content-Type: text/plain;charset=UTF-8' --data-binary "40/$SITE," "$u&sid=$sid"
+      curl -s ${1:+-H "Origin: $1"} "$u&sid=$sid" | grep -o '"message":"[^"]*"'
+    }
+    probe http://127.0.0.1        # 1 和访问地址一致的 Origin
+    probe ""                      # 2 不带 Origin
+    probe http://other.example    # 3 别的网站的 Origin
+
+| # | 预期（新模板） | 意思 |
+|---|---|---|
+| 1 | `Missing cookie and authorization header. …` | 过了 `Origin` 检查（命令没带登录信息，所以停在下一步） |
+| 2 | 同上 | 同上 |
+| 3 | `Invalid origin` | 别的网站的请求被拒绝 |
+
+切换前用旧模板跑同样三条可以做对照：**按代码推断**三条都是 `Invalid origin`。任何一条和预期不同，或什么都没输出，就停下。
+
+**公开入口再确认一次**：`/socket.io` 由 5.3 的规则 ① 挡在 Cloudflare（模板本身不区分入口）。切换后，在**已经通过 Access** 的手机浏览器里打开 `https://<公開ホスト名>/socket.io/?EIO=4&transport=polling`。预期：Cloudflare 的拦截页面。**出现带 `sid` 的一行文字 = 没挡住，停下**。没通过 Access 时只会看到登录页，不能当作确认。只记录“挡住 / 没挡住”，不抄网址。以后放宽 Access 时再确认一次。
+
+**实机确认**：店内设备用 IP 地址打开收银台和厨房画面，Console 里实时连接是 `connected: true`、没有 `Invalid origin`；服务员下单，厨房画面不刷新就出现并响提示音；换桌后厨房画面上的桌号有没有跟着变。**这几项通过之前，不把“新单有提示音”“换桌后的显示”当作已确认的事实写进说明。**
+
+#### ⛔ 回滚（只在切换后确认不通过时执行）
+
+**只换回旧镜像，模板不会跟着回去**：模板来自 `/opt/ury/app`，要单独换回，并重建入口容器。
+
+    # <旧版本> = 切换前第 2 步记下的值
+    git -C /opt/ury/app checkout <旧版本> -- deploy/nginx-template.conf
+    dc up -d --force-recreate frontend frontend-staging
+
+- 如果是和镜像一起整体回滚，并且已经把 `/opt/ury/app` 检出到 `<旧版本>`，第一条不用做，**第二条仍要做**。
+- 只换回这一个文件后，检出里会有一处改动。下次更新前先还原：`git -C /opt/ury/app checkout HEAD -- deploy/nginx-template.conf`
+- 回滚后重做上面的三种请求（回到旧行为），并确认收银台能打开。同样中断 1～2 分钟【估计】。
 
 ---
 

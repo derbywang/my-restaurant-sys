@@ -3,6 +3,7 @@ from ury.ury.api.branch_realtime import publish_to_branch
 from datetime import datetime
 from frappe.utils import now_datetime, get_time, now, get_datetime
 from ury.ury.api.pos_permissions import can_reduce_sent_items
+from ury.ury.hooks.ury_pos_invoice_return import validate_return
 from ury.ury.doctype.ury_order.ury_order import (
     _get_table_group,
     _has_open_pos_invoices_for_cluster,
@@ -24,6 +25,7 @@ def before_validate(doc, method):
 
 
 def validate(doc, method):
+    validate_return(doc)
     validate_invoice(doc, method)
     validate_customer(doc, method)
     validate_price_list(doc, method)
@@ -168,7 +170,8 @@ def validate_invoice_print(doc, method):
 
 
 def table_status_delete(doc, method):
-    if doc.restaurant_table:
+    # cancelling or deleting a return says nothing about the guests who sit at its table now
+    if doc.restaurant_table and not doc.get("is_return"):
         release_table_of_invoice(doc.name, doc.restaurant_table)
 
 
@@ -246,7 +249,8 @@ def validate_price_list(doc, method):
             
 
 def restrict_existing_order(doc, event):
-    if not doc.restaurant_table:
+    # a return carries the table of the bill it gives back; it is not an order of the guests who sit there now
+    if not doc.restaurant_table or doc.get("is_return"):
         return
 
     if getattr(frappe.flags, "ury_bill_split", False):

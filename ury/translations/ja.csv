@@ -5,3 +5,14 @@ Set the Public URL first: it is written in the QR codes.,先に公開URLを設�
 No kitchen ticket was made for: {0}. Please check with the kitchen.,次の商品は厨房伝票が出ませんでした：{0}。厨房に確認してください。
 "No production unit makes these dishes, so they will get no kitchen ticket: {0}",次の商品はどの生産単位（厨房）でも作られないため、厨房伝票が出ません：{0}
 Fixed,固定
+Return,返品
+A return must be made from the original invoice (Create > Return / Credit Note).,返品伝票は元の伝票から作成してください（「作成」→「リターン/クレジットノート」）。
+{0} is not a submitted sale. Only a submitted sale can be returned.,{0} は確定済みの売上伝票ではありません。返品できるのは確定済みの売上伝票だけです。
+{0} has been returned already ({1}). An invoice can be returned only once.,{0} はすでに返品されています（{1}）。1 枚の伝票の返品は 1 回だけです。
+Row {0}: this row is not a row of the original invoice. Do not add rows to a return.,{0} 行目：元の伝票の明細ではありません。返品伝票に行を追加しないでください。
+Row {0}: the unit and the price must be those of the original invoice.,{0} 行目：単位と単価は元の伝票と同じにしてください。
+{0}: more is returned than was sold.,{0}：売った数量より多く返品しようとしています。
+The discount must be that of the original invoice.,値引きは元の伝票と同じにしてください。
+An invoice with a discount given as an amount can only be returned as a whole.,金額で値引きした伝票は、全部の返品だけができます。
+The amount of the return is more than that of the original invoice.,返品の金額が元の伝票を超えています。
+The tax of the return is more than that of the original invoice.,返品の税額が元の伝票を超えています。

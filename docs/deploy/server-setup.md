@@ -534,12 +534,13 @@ CPU 是 Intel Core i5（具体型号待告知，1.0 节 ⑤ 第 6 步的输出�
 
 ## 4. nginx
 
-用 frappe_docker 镜像里的 nginx，只换模板：`deploy/nginx-template.conf`（挂载在 `compose.ury.yaml` 里）。它是 frappe_docker 模板（提交 `fbf76ed`）的副本，只有四处改动，都标了 `ury:`：
+用 frappe_docker 镜像里的 nginx，只换模板：`deploy/nginx-template.conf`（挂载在 `compose.ury.yaml` 里）。它是 frappe_docker 模板（提交 `fbf76ed`）的副本，只有五处改动，都标了 `ury:`：
 
 1. **ury 的构建文件长缓存**：`/assets/ury/(order|pos|mosaic|ury)/assets/` 下的文件名带哈希，`Cache-Control: public, max-age=31536000, immutable`；并重新 `include` 安全头（nginx 的规则：有自己的 `add_header` 的 `location` 不继承上一层的）。设计 9.2.1。
 2. **访问日志带耗时**（`rt=<秒>`）：`health.sh` 用它统计下单用了多久（`operations.md` 第 5 节）。
-3. **发给后台前清掉 `X-Forwarded-Ssl` 和 `X-Forwarded-Protocol`**（2026-11-29）：后台也把这两个头当作“是不是 https”的依据（见 5.5），只让 `X-Forwarded-Proto` 说了算。客户端发来互相矛盾的值时，后台会回 400。同一处也清掉 `X-Ury-Entrance`：这是公开入口的标记，店内入口的请求一律不带（公开入口还没做）。
+3. **发给后台前清掉 `X-Forwarded-Ssl` 和 `X-Forwarded-Protocol`**（2026-11-29）：后台也把这两个头当作“是不是 https”的依据（见 5.5），只让 `X-Forwarded-Proto` 说了算。客户端发来互相矛盾的值时，后台会回 400。店内入口发给后台的请求不会被当成来自公开入口（4.2）。
 4. **`/socket.io` 的 `Origin`**（2026-12-01）：浏览器带来的原样传给实时服务；请求没带时（浏览器对本站地址的 GET 不带），用访问的地址拼出来。这样用店内地址、别的名字或端口转发打开画面，实时推送都能连上（4.1）。
+5. **公开入口的第二个 `server` 块**（8082，2026-12-01）：Tunnel 连的端口，只给顾客点餐用，只发布在服务器本机（4.2）。
 
 模板里本来就有、不用改的【已读代码】：
 
@@ -687,6 +688,12 @@ CPU 是 Intel Core i5（具体型号待告知，1.0 节 ⑤ 第 6 步的输出�
 
 然后做第 13 步确认现有服务没有变化，把结果报回来。**只操作 `ury-origin-test` 这一个名字**；不要对 `dc` 管理的容器做 `stop`、`restart`、`up`。
 
+**公开入口的 `server` 块（模板里有第二个块时，第 7 步多发布一个端口）：** `docker run` 里加 `-p 127.0.0.1:8091:8082`（先照第 3 步确认 8091 没被占用）。下面只能验证 nginx 自己的规则，应全部是 404：
+
+    for p in /socket.io/ /protected/x /assets/frappe/images/frappe-favicon.svg /files/x.svg; do curl -s -o /dev/null -w '%{http_code}\n' "http://127.0.0.1:8091$p"; done
+
+**正在运行的后台还是旧镜像时，经 8091 发给后台的请求没有任何限制**（限制在新镜像的后台里），所以这时不要用它判断限制是否生效，试完立刻按第 12 步删掉。限制本身在部署后按 4.2 确认。
+
 **这个试验不能代替的：** 带登录的连接、浏览器里的 `connected: true`、提示音和换桌后的显示（切换后按 4.1 做实机确认）。临时容器的日志里有地址，不要贴出来。
 
 ### 4.1 实时推送的 `Origin`：切换、确认、回滚【真 nginx 上的三种请求 2026-12-01 已在临时容器确认（4.0）；切换本身和实机确认待服务器】
@@ -756,6 +763,58 @@ CPU 是 Intel Core i5（具体型号待告知，1.0 节 ⑤ 第 6 步的输出�
 - 只换回这一个文件后，检出里会有一处改动。下次更新前先还原：`git -C /opt/ury/app checkout HEAD -- deploy/nginx-template.conf`
 - 回滚后重做上面的三种请求（回到旧行为），并确认收银台能打开。同样中断 1～2 分钟【估计】。
 
+### 4.2 公开入口（8082）：只给顾客点餐用【已读代码；开发机上用同样启动参数的 gunicorn 做过真实请求测试；nginx、compose 和服务器部分待服务器】
+
+Tunnel 连的端口。**只发布在服务器本机**（`127.0.0.1:8082`），只开给“在用的站点”。店内的 80、8081 照旧。
+
+| 层 | 做什么 |
+|---|---|
+| nginx（模板的第二个 `server` 块） | 自己发的静态文件只有点餐页的构建文件和商品图片（`png/jpg/jpeg/gif/webp`）；`/socket.io`、`/protected/` 是 404；其余都发给后台，后台能分出请求来自哪个入口 |
+| 后台（`ury/public_gate.py`） | compose 把镜像 `start.sh` 里的 `frappe.app:application` 换成 `ury.public_gate:application`，其他启动参数不变。公开入口的请求只放行点餐页和清单里的接口（`ury/public_entrance.py`），其余返回 404 |
+| 监控（`health.sh record`） | 每小时经 8082 发一次应当被拒绝的请求：被执行了就发邮件“公开入口的限制没有生效”，端口没应答发“公开入口连不上”。暂时不查：`/etc/ury/deploy.conf` 里写 `CHECK_PUBLIC=0` |
+
+**镜像和 `/opt/ury/app` 必须一起换、一起回滚。** 启动命令和模板在 `/opt/ury/app`，入口模块在镜像里。只换了文件、镜像还是旧的时候执行 `dc up -d`，**后台起不来**（整个店内系统不能用）。所以 `/opt/ury/app` 检出到新版本之后、`update.sh` 之前，不要做别的 `dc up`。构建完用临时容器确认镜像里有这个模块（预期 `ok`）：
+
+    docker run --rm --entrypoint sh ury:<新标签> -c 'test -f /home/frappe/frappe-bench/apps/ury/ury/public_gate.py && echo ok'
+
+**部署后的确认（Tunnel 改指向之前；这时 Tunnel 仍指向 80，Access 保持）。** 都在服务器上，只读，只输出状态码和个数。
+
+    # 1 只在本机监听：第一个数是 127.0.0.1:8082 的个数（应为 1），第二个是其他地址上 8082 的个数（应为 0）
+    ss -ltn | awk '{print $4}' | grep -cx '127.0.0.1:8082'; ss -ltn | awk '{print $4}' | grep ':8082$' | grep -vcx '127.0.0.1:8082'
+
+    # 2 后台加载的是带限制的入口（应为大于 0 的数，另一个应为 0）
+    dc exec -T backend sh -c 'cat /proc/[0-9]*/cmdline | tr "\0" "\n" | grep -cx "ury.public_gate:application"'
+    dc exec -T backend sh -c 'cat /proc/[0-9]*/cmdline | tr "\0" "\n" | grep -cx "frappe.app:application"'
+
+    # 3 公开入口：每行一个状态码
+    code() { curl -s -o /dev/null -w '%{http_code}' "$@"; echo; }
+    P=http://127.0.0.1:8082
+    code $P/order                                  # 200
+    code $P/api/method/ping                        # 404
+    code $P/api/method/login                       # 404
+    code $P/pos                                    # 404
+    code $P/socket.io/                             # 404
+    code $P/assets/frappe/images/frappe-favicon.svg  # 404
+    code "$P/api/method/ury.ury.api.self_ordering.get_customer_menu?session=x"   # 403（能进到后台，凭据无效）
+
+    # 4 店内入口照旧（应为 1）
+    curl -s http://127.0.0.1/api/method/ping | grep -c pong
+
+    # 5 监控读得对（应有一行 public: code=404 answered=0）
+    sudo /opt/ury/app/deploy/health.sh record; sudo grep '^public:' "/var/log/ury/health-$(date +%F).log" | tail -n 1
+
+另外：收银台登录、下单、厨房画面、打印机「テスト印刷」照常；重启服务器后第 1～4 条再做一次。**任何一条和预期不同就停下，Tunnel 不改指向。**
+
+**Tunnel 改指向**：上面全部通过后，在 Cloudflare 把公共主机名的 Service 从 `localhost:80` 改成 `localhost:8082`（Access 保持），然后在手机上重做 5.5。以后切换站点（12/19）仍然只改 `.env`，8082 跟着 `ACTIVE_SITE`。
+
+#### ⛔ 回滚（只在部署后确认不通过时执行；顺序固定）
+
+1. **先让公网安全：** Cloudflare 的 Service 改回 `localhost:80`（**Access 必须开着**）；拿不准就先 `sudo systemctl stop cloudflared`。
+2. `.env` 的 `CUSTOM_TAG` 改回旧标签，**同时**把 `/opt/ury/app` 检出回旧标签（两样一起，中间不要 `dc up`）。
+3. `dc up -d`，再 `dc up -d --force-recreate frontend frontend-staging`；确认各站点维护模式已关。
+4. 回滚后**不能去掉 Access**。旧的 `health.sh` 随第 2 步一起回来。
+5. 如果这次带了数据库结构改动，还要按 `operations.md`「更新失败时」还原备份。
+
 ---
 
 ## 5. Cloudflare Tunnel（顾客的手机 → 店里的服务器）
@@ -777,7 +836,7 @@ Tunnel → Public Hostname → 添加：
 | 项 | 值 |
 |---|---|
 | Subdomain / Domain | `order` / `smst.app` |
-| Service | `HTTP` → `localhost:80` |
+| Service | `HTTP` → `localhost:80`；**公开入口部署并确认之后改成 `localhost:8082`**（4.2） |
 
 控制台会自动建 `order` 的 DNS 记录。**不需要设"HTTP 主机头"**：我们的 nginx 不看 Host，80 端口永远是在用的站点。**切换站点（12/19）在服务器上做**（改 `.env` 的两行），不用动 Cloudflare。（这比 `launch-plan.md` 2.8 原来写的"在 Tunnel 里改主机头"简单，那里已更正。）
 

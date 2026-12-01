@@ -177,6 +177,28 @@ ${reasons}
 	fi
 }
 
+# The public entrance does not offer the method this asks for (ury/public_entrance.py): Frappe must not answer it.
+# Prints "<http code> <1 = it was answered>"; the code is 000 when nothing answers on the port.
+public_state() {
+	local out code answered=0
+	out=$(curl -s -m 10 -w '\n%{http_code}' "http://127.0.0.1:${PUBLIC_PORT:-8082}/api/method/ping" 2>/dev/null || true)
+	code=${out##*$'\n'}
+	case "$out" in *'"pong"'*) answered=1 ;; esac
+	echo "${code:-000} $answered"
+}
+public_check_off() { [ "${CHECK_PUBLIC:-1}" = 0 ]; }
+public_check() {
+	public_check_off && return 0
+	local code answered
+	read -r code answered <<< "$(public_state)"
+	echo "public: code=$code answered=$answered" >> "$LOG"
+	if [ "$answered" = 1 ]; then
+		alert public-open "公开入口的限制没有生效" "经 127.0.0.1:${PUBLIC_PORT:-8082} 的检查请求被后台执行了。马上停掉公网入口（sudo systemctl stop cloudflared），再查后台的启动命令和 nginx 模板（docs/deploy/server-setup.md 4.2）。"
+	elif [ "$code" = 000 ]; then
+		alert public-down "公开入口连不上" "127.0.0.1:${PUBLIC_PORT:-8082} 没有应答：顾客的手机扫码打不开点餐页（店内设备不受影响）。看入口容器是否在运行。"
+	fi
+}
+
 checks() {
 	local a s d b stopped
 	a=$(available_mb); s=$(swap_used_mb); d=$(disk_percent); b=$(backup_age_hours); stopped=$(stopped_services)
@@ -201,6 +223,7 @@ checks() {
 	case "$ssd_health" in "?" | PASSED | OK) ;; *) alert ssd-health "SSD 自检不通过" "smartctl 报告硬盘健康状态是 ${ssd_health}。硬盘可能要坏了：马上确认备份，准备更换。" ;; esac
 	ssd_checks
 	lan_check
+	public_check
 	tunnel_check_off || systemctl is-active --quiet cloudflared || alert tunnel "Tunnel 不在线" "cloudflared 没有在运行，顾客的手机扫码打不开点餐页（店内平板不受影响）。"
 }
 

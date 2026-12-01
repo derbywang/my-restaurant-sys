@@ -46,6 +46,8 @@
 URY 覆盖了 ERPNext 的类和方法。升级后先把下面的覆盖和 ERPNext 对应的原方法对一遍，再在测试站点上运行测试。
 - **`POS Closing Entry`**：`override_doctype_class` → `ury.overrides.pos_closing_entry.URYPOSClosingEntry`，它是 `validate_pos_invoices` 的拷贝，只去掉“账单必须由交班人创建”一条；`override_whitelisted_methods` 替换了 `pos_closing_entry.get_pos_invoices`。升级后对比 ERPNext 的 `pos_closing_entry.py` 里这两个函数，并运行：
   `bench --site ury-test.localhost run-tests --module ury.ury.api.test_pos_closing`
+- **公开入口（`ury/public_gate.py`、`ury/public_entrance.py`，设计和部署见 `docs/deploy/server-setup.md` 4.2）**：服务器上后台用 `ury.public_gate:application`。顾客页新增接口调用时，要在 `public_entrance.py` 的两个清单之一里写上（测试会对照 `self-order/src/lib/api.ts`）。升级 Frappe 或 frappe_docker 后，对比 `public_gate.py` 依赖的 Frappe 部分、镜像的 `start.sh` 和 nginx 模板，并运行 `cd apps/ury && ../../env/bin/python -m unittest ury.test_public_gate`、`bench --site ury-test.localhost run-tests --module ury.ury.api.test_public_gate_http`（自己起 gunicorn；会写数据，改过后先走临时站点）和 `deploy/test.sh`。
+  限制を変えたときは、ローカルノートにある HTTP 経由の追加テストを一時的に戻して実行する。
 - **登录会话（`Session.validate_user`）**：`ury/user_logins.py` 的 `patch_session_resume`（`ury/__init__.py` 启动时加载）给 Frappe 的 `Session.validate_user` 包了一层：账号不存在或已停用的残留登录当作游客，回到登录画面；`User` 的 `on_trash` / `on_update` 钩子在删除、停用账号时清掉它的全部登录。升级后对比 `frappe/sessions.py` 的 `Session.resume` / `validate_user`，并运行：
   `bench --site ury-test.localhost run-tests --module ury.ury.api.test_stale_login`（真实登录和 HTTP，需要 8000 在运行；先走临时站点）
 - **`POS Invoice`**：`override_doctype_class` → `ury.overrides.pos_invoice.URYPOSInvoice`，`calculate_taxes_and_totals` 换成子类 `URYTaxesAndTotals`，只重写 `round_off_totals`（每个税率按账单合计只算一次税额，舍入方式取 POS Profile 的 `custom_tax_rounding`）。升级后对比 ERPNext `taxes_and_totals.py` 的 `calculate_taxes` / `round_off_totals` 以及 `AccountsController.calculate_taxes_and_totals`，并运行：

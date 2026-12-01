@@ -41,6 +41,9 @@ services:
     ports:
       - "${LAN_IP:?set LAN_IP in .env}:80:8080"
       - "127.0.0.1:80:8080"
+      # the public entrance of the site in service (nginx-template.conf, the second server block): the tunnel connects
+      # here. This machine only: never publish it on the shop's network, and never for the other site
+      - "127.0.0.1:8082:8082"
 
   # the other site (the shop's site before 12/19, the rehearsal site after): the shop's network only, never the tunnel
   frontend-staging:
@@ -53,6 +56,17 @@ services:
 
   backend:
     mem_limit: 1800m
+    # The image's start.sh with one change: gunicorn loads `ury.public_gate:application`, which is Frappe's application
+    # with the rules of the public entrance in front (ury/public_gate.py). The options and GUNICORN_WORKERS and the like
+    # stay the image's. When start.sh no longer names `frappe.app:application`, or the image has no ury.public_gate, the
+    # backend does not start: this file and the image are changed together.
+    command:
+      - bash
+      - -c
+      - |
+        sed 's/frappe\.app:application/ury.public_gate:application/' "$$(command -v start.sh)" > /tmp/ury-start.sh &&
+        grep -q 'ury\.public_gate:application' /tmp/ury-start.sh &&
+        exec bash /tmp/ury-start.sh
     environment:
       # gunicorn believes X-Forwarded-Proto only from the addresses listed here (default: this machine only), and nginx
       # is another container: without this Frappe takes the tunnel's https requests for http, and its cookies have no

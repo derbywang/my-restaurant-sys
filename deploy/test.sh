@@ -59,6 +59,11 @@ cat > "$T/bin/ip" <<'S'
 echo "1: lo    inet 127.0.0.1/8 scope host lo"
 [ "${FAKE_LAN:-192.168.50.10}" = none ] || echo "2: enp1s0    inet ${FAKE_LAN:-192.168.50.10}/24 brd 192.168.50.255 scope global dynamic enp1s0"
 S
+cat > "$T/bin/curl" <<'S'
+#!/usr/bin/env bash
+# health.sh asks the public entrance: the body, then the http code on a line of its own
+printf '%s\n%s' "${FAKE_PUBLIC_BODY:-}" "${FAKE_PUBLIC_CODE:-404}"
+S
 chmod +x "$T/bin/"*
 echo "the-passphrase-of-the-password-manager" > "$T/passphrase"
 meminfo() { printf 'MemTotal: 8000000 kB\nMemAvailable: %d kB\nSwapTotal: 4194304 kB\nSwapFree: %d kB\n' $(($1 * 1024)) $(((4096 - $2) * 1024)) > "$T/meminfo"; }
@@ -474,5 +479,34 @@ ok "realtime: the rule of the public host name does not let /socket.io through (
 	'public_rule | grep -qF "http.request.uri.path" && ! public_rule | grep -qi "socket"'
 ok "public entrance: nginx takes its mark off the requests of the shop's entrances (the name in ury/public_entrance.py)" \
 	'name=$(sed -n "s/^ENTRANCE_HEADER = \"\(.*\)\"$/\1/p" "$here/../ury/public_entrance.py"); [ -n "$name" ] && webserver_block | grep -qF "proxy_set_header $name \"\";"'
+
+# ------------------------------------------------------------------ the public entrance (server-setup.md 4.2)
+# Reads the files only. What nginx really does with them is checked on a server.
+public_block() { active | awk '/^server [{]/ {f = 1; b = ""} f {b = b $0 "\n"} f && /^}/ {if (b ~ /listen 8082;/) printf "%s", b; f = 0}'; }
+location_of() { public_block | awk -v want="$1" '$1 == "location" {f = index($0, "location " want " {") > 0} f {print} f && /^\t}/ {f = 0}'; }
+compose_lines() { grep -v '^[[:space:]]*#' "$here/compose.ury.yaml"; }
+frontend_block() { awk '/^  frontend:[[:space:]]*$/ {f = 1; next} f && /^  [^ #]/ {f = 0} f' "$here/compose.ury.yaml" | grep -v '^[[:space:]]*#'; }
+ok "public entrance: nginx has its own server block on 8082" '[ -n "$(public_block)" ]'
+ok "public entrance: what goes to the backend from it carries the mark (one proxy_pass, to the backend)" \
+	'[ "$(public_block | grep -c "proxy_pass ")" = 1 ] && public_block | grep -qF "proxy_pass http://backend-server;" && location_of / | grep -qF "proxy_set_header X-Ury-Entrance \"public\";"'
+ok "public entrance: nginx removes the client's other https headers here too" \
+	'location_of / | grep -qF "proxy_set_header X-Forwarded-Ssl \"\";" && location_of / | grep -qF "proxy_set_header X-Forwarded-Protocol \"\";"'
+ok "public entrance: no realtime and no protected files" \
+	'location_of /socket.io | grep -qF "return 404;" && location_of /protected/ | grep -qF "return 404;"'
+ok "public entrance: of the files nginx hands out itself, only the page's built files and pictures" \
+	'[ "$(public_block | grep -c "try_files ")" = 2 ] && location_of /assets/ | grep -qF "return 404;" && location_of /files/ | grep -qF "return 404;" && public_block | grep -qF "location /assets/ury/order/assets/ {" && public_block | grep -qF "(png|jpe?g|gif|webp)$ {"'
+ok "public entrance: 8082 is published once, on this machine only, by the entrance of the site in service" \
+	'[ "$(compose_lines | grep -c ":8082")" = 1 ] && frontend_block | grep -qxF "      - \"127.0.0.1:8082:8082\""'
+ok "public entrance: the backend loads ury.public_gate in place of frappe.app, and does not start otherwise" \
+	'backend_block | grep -qF "ury.public_gate:application/" && backend_block | grep -qF "grep -q" && backend_block | grep -qF "exec bash /tmp/ury-start.sh"'
+reset; now_stamp; "$here/health.sh" record > "$T/out" 2>&1
+ok "health/public: the check request is not answered -> no mail, the log says it" \
+	'grep -q "^public: code=404 answered=0" "$T"/log/health-*.log && ! grep -q "公开入口" "$T/mail"'
+reset; now_stamp; FAKE_PUBLIC_BODY='{"message":"pong"}' FAKE_PUBLIC_CODE=200 "$here/health.sh" record > "$T/out" 2>&1
+ok "health/public: the check request is answered -> a mail at the first reading" 'grep -q "^Subject:.*公开入口的限制没有生效" "$T/mail"'
+reset; now_stamp; FAKE_PUBLIC_CODE=000 "$here/health.sh" record > "$T/out" 2>&1
+ok "health/public: nothing answers on the port -> a mail" 'grep -q "^Subject:.*公开入口连不上" "$T/mail"'
+reset; now_stamp; { cat "$T/conf"; echo 'CHECK_PUBLIC=0'; } > "$T/conf-no-public"; URY_DEPLOY_CONF="$T/conf-no-public" FAKE_PUBLIC_CODE=000 "$here/health.sh" record > "$T/out" 2>&1
+ok "health/public: CHECK_PUBLIC=0 -> not asked, no mail" '! grep -q "公开入口" "$T/mail" && ! grep -q "^public:" "$T"/log/health-*.log'
 
 echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

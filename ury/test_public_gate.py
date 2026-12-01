@@ -45,7 +45,7 @@ class TestWhatThePublicEntranceDoesNotOffer(unittest.TestCase):
 
 	def test_calls_in_another_form(self):
 		for path in ("/order", entrance.API_PREFIX + "get_customer_menu"):
-			self.assert_not_offered("POST", path, {"cmd": "x"})
+			self.assert_not_offered("POST", path, {entrance.CALL_ARGUMENT: "x"})
 
 	def test_pages_and_apis_outside_the_ordering_page(self):
 		for path in (
@@ -84,7 +84,7 @@ class TestWhichRequestsAreLookedAt(unittest.TestCase):
 		from ury import public_gate
 
 		for headers in ({}, {entrance.ENTRANCE_HEADER: ""}):
-			public_gate.check_request(request(headers, "PUT", "/api/method/login"), {"cmd": "login"})
+			public_gate.check_request(request(headers, "PUT", "/app"), {entrance.CALL_ARGUMENT: "x"})
 
 	def test_any_value_of_the_header_marks_the_request(self):
 		from ury import public_gate

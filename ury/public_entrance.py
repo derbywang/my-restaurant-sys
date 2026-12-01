@@ -33,6 +33,9 @@ NOT_OFFERED_METHODS = frozenset(
 	("device_status", "create_payment_request", "get_payment_status", "share_payment_link")
 )
 
+# an argument the public entrance does not take, whatever its value
+CALL_ARGUMENT = "cmd"
+
 # the arguments with which a tablet or kiosk of the shop asks for its ordering context
 DEVICE_ARGUMENTS = ("device_id", "device_credential")
 
@@ -48,7 +51,7 @@ def why_not(http_method, path, arguments):
 	`path` is the path the server routes by, `arguments` are the arguments as the server has read them."""
 	if http_method not in HTTP_METHODS:
 		return "http method"
-	if "cmd" in arguments:
+	if CALL_ARGUMENT in arguments:
 		return "arguments"
 	if path == PAGE or path.startswith(PAGE + "/"):
 		if ".." in path.split("/"):

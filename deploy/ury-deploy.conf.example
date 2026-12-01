@@ -33,6 +33,9 @@ ALERT_CONSECUTIVE=2          # memory and swap fluctuate: mailed only when over 
 # ONLY before the Tunnel of the shop is built (planned 12/10-12/11) you may add the line CHECK_TUNNEL=0 to /etc/ury/deploy.conf:
 # the check is then skipped and the daily mail says 「Tunnel 检查：已关闭」. Remove the line as soon as the Tunnel is built.
 
+# The public entrance (127.0.0.1:8082, docs/deploy/server-setup.md 4.2) is asked every hour. Write nothing here to keep the
+# check ON. CHECK_PUBLIC=0 turns it off (only while the entrance is not deployed); PUBLIC_PORT only when the port differs.
+
 # --- the drive (NVMe): the values of a good reading, from `sudo smartctl -a /dev/nvme0`. These only get worse, so the first reading that is
 #     worse is a mail ("硬盘在恶化，需要换盘") and the same state is mailed once. Empty = nothing is compared.
 #     Unsafe Shutdowns: a mail for each increase (once), only when MAIL_TO is not the example address.

@@ -44,6 +44,8 @@
   "session_section",
   "session_idle_timeout_minutes",
   "table_open_minutes",
+  "max_qty_per_line",
+  "max_qty_per_request",
   "qr_signing_secret"
  ],
  "fields": [
@@ -244,6 +246,22 @@
    "label": "Table Open Minutes"
   },
   {
+   "default": "20",
+   "description": "The most of one line (a dish or a topping) a guest can send at a time. 0 or empty: 20.",
+   "fieldname": "max_qty_per_line",
+   "fieldtype": "Int",
+   "label": "Max Quantity Per Line",
+   "non_negative": 1
+  },
+  {
+   "default": "50",
+   "description": "The most a guest can send at a time, all lines together (toppings count). 0 or empty: 50.",
+   "fieldname": "max_qty_per_request",
+   "fieldtype": "Int",
+   "label": "Max Quantity Per Request",
+   "non_negative": 1
+  },
+  {
    "fieldname": "qr_signing_secret",
    "fieldtype": "Password",
    "label": "QR Signing Secret",
@@ -275,7 +293,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-17 12:00:00.000000",
+ "modified": "2026-11-30 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "URY",
  "name": "URY Self Ordering Profile",

@@ -33,6 +33,11 @@ describe('what went wrong, from the error of a call', () => {
     expect(isOrderingOver('busy')).toBe(false)
   })
 
+  it('is "quantity" when more is sent than can be ordered at once; the ordering goes on', () => {
+    expect(classifyFailure(refusal('Quantity limit'))).toBe('quantity')
+    expect(isOrderingOver('quantity')).toBe(false)
+  })
+
   it('is a network problem when there was no answer at all', () => {
     expect(classifyFailure({ httpStatus: 0, message: 'Network Error', exception: '' })).toBe('network')
     expect(classifyFailure(new TypeError('Failed to fetch'))).toBe('network')

@@ -41,6 +41,7 @@ def make_profile(name=PROFILE, **values):
 			"public_url": "https://rehearsal.example.jp",
 			"local_url": "http://rehearsal.lan",
 			"table_open_minutes": 200,
+			"max_qty_per_line": 7,
 			"qr_signing_secret": SECRET,
 			"allowed_languages": [{"language": "ja"}, {"language": "en"}],
 			**values,
@@ -106,6 +107,7 @@ class TestExport(OrderingCase):
 		self.assertEqual(profile["restaurant"], RESTAURANT)
 		self.assertEqual(profile["enable_item_notes"], 1)
 		self.assertEqual(profile["table_open_minutes"], 200)
+		self.assertEqual(profile["max_qty_per_line"], 7)
 		self.assertEqual(sorted(profile["allowed_languages"]), ["en", "ja"])
 		self.assertEqual({d["device_id"] for d in data["devices"]}, {TABLET, KIOSK})
 		tablet = next(d for d in data["devices"] if d["device_id"] == TABLET)
@@ -155,6 +157,7 @@ class TestImport(OrderingCase):
 		self.assertEqual(result.errors, [])
 		profile = frappe.get_doc("URY Self Ordering Profile", PROFILE)
 		self.assertEqual((profile.restaurant, profile.branch, profile.enable_item_notes, profile.table_open_minutes), (RESTAURANT, BRANCH, 1, 200))
+		self.assertEqual(profile.max_qty_per_line, 7)
 		self.assertEqual(sorted(r.language for r in profile.allowed_languages), ["en", "ja"])
 		# the credential given on the rehearsal site is accepted (what _find_device looks up; it is not called here: it
 		# commits, which would end the savepoint of the test)

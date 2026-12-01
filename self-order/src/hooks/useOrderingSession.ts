@@ -405,10 +405,13 @@ export function useOrderingSession(initialContext?: OrderingContext) {
           setCartPreview(null)
           // when the ordering is over a notice takes the place of the page; otherwise the total area says
           // that it has no total
-          if (isOrderingOver(classifyFailure(err))) {
+          const kind = classifyFailure(err)
+          if (isOrderingOver(kind)) {
             handleFailure(err)
             return
           }
+          // the guest can mend this one, so say what it is
+          if (kind === 'quantity') handleFailure(err)
           setPreviewFailed(true)
         })
     }, PREVIEW_DELAY_MS)

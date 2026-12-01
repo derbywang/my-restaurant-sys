@@ -26,13 +26,14 @@ import base64
 import hashlib
 import hmac
 import json
+import math
 import os
 
 import frappe
 from ury.ury.api.branch_realtime import publish_to_branch
 from ury.ury.api.service_requests import announce
 from frappe import _
-from frappe.utils import add_to_date, get_datetime, now_datetime
+from frappe.utils import add_to_date, cint, get_datetime, now_datetime
 from frappe.utils.password import get_decrypted_password
 
 from ury.ury_pos.api import resolve_restaurant_menu
@@ -62,6 +63,9 @@ with open(os.path.join(os.path.dirname(__file__), "qr_link.json")) as _file:
 
 SESSION_TOKEN_BYTES_HASH_LEN = 64  # frappe.generate_hash(length=..)
 MAX_ITEMS_PER_REQUEST = 50
+# used when the profile has no number (or 0) in max_qty_per_line / max_qty_per_request
+DEFAULT_MAX_QTY_PER_LINE = 20
+DEFAULT_MAX_QTY_PER_REQUEST = 50
 MAX_COMMENT_LEN = 140  # the length of the comment field of a POS Invoice Item (a longer note fails the save)
 
 
@@ -915,9 +919,32 @@ def _is_yes(value):
     return str(value).strip().lower() in ("1", "true", "yes")
 
 
+def _quantity_limits(profile):
+    """(the most of one line, the most of one request: all lines together) that a guest can send."""
+    per_line = cint(profile.get("max_qty_per_line"))
+    per_request = cint(profile.get("max_qty_per_request"))
+    return (
+        per_line if per_line > 0 else DEFAULT_MAX_QTY_PER_LINE,
+        per_request if per_request > 0 else DEFAULT_MAX_QTY_PER_REQUEST,
+    )
+
+
+def _whole_quantity(value):
+    """The quantity as a number when it is a whole number above zero, else None."""
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(number) or number <= 0 or not number.is_integer():
+        return None
+    return number
+
+
 def _clean_items(session, profile, items, allow_empty=False):
     """The dishes of a request as the order takes them: only dishes of the menu the guests are shown,
-    a positive quantity, the note cut to what the field takes (and dropped where notes are off)."""
+    a whole quantity within the profile's limits, the note cut to what the field takes (and dropped where notes are off)."""
     if isinstance(items, str):
         items = json.loads(items)
     if not items and allow_empty:
@@ -936,6 +963,8 @@ def _clean_items(session, profile, items, allow_empty=False):
         model = ordering_options.build_model(menu.get("name"), [r["item"] for r in full["items"]], menu_names)
         menu_names |= model.orderable_addons()
 
+    per_line, per_request = _quantity_limits(profile)
+    total = 0
     clean_items = []
     for raw in items:
         item_code = raw.get("item")
@@ -945,12 +974,12 @@ def _clean_items(session, profile, items, allow_empty=False):
 
         if not item_code or item_code not in menu_names:
             _fail("Item not available", _("Item {0} is not available on this menu").format(item_code))
-        try:
-            qty = float(qty)
-        except (TypeError, ValueError):
-            qty = 0
-        if qty <= 0:
+        qty = _whole_quantity(qty)
+        if qty is None:
             frappe.throw(_("Invalid quantity for item {0}").format(item_code), frappe.ValidationError)
+        total += qty
+        if qty > per_line or total > per_request:
+            _fail("Quantity limit", _("That is more than can be ordered at once. Please ask the staff."))
 
         clean_items.append({"item": item_code, "item_name": item_code, "qty": qty, "comment": comment})
     return clean_items

@@ -102,7 +102,8 @@ export function useOrderingSession(initialContext?: OrderingContext) {
   const [payingOnline, setPayingOnline] = useState(false)
   const [cartPreview, setCartPreview] = useState<CartPreview | null>(null)
   // the server could not give the total of the cart: the page says so instead of waiting for it
-  const [previewFailed, setPreviewFailed] = useState(false)
+  // ('quantity': the cart has more than can be ordered at once, which the guest can mend; true: any other reason)
+  const [previewFailed, setPreviewFailed] = useState<boolean | 'quantity'>(false)
   // why the ordering is over for this page (the table was closed ...): a notice replaces the menu and the cart
   const [closed, setClosed] = useState<FailureKind | null>(null)
   // the alcohol the guest is being asked about ("20歳以上ですか？"); it is not in the cart until the answer is yes
@@ -412,7 +413,7 @@ export function useOrderingSession(initialContext?: OrderingContext) {
           }
           // the guest can mend this one, so say what it is
           if (kind === 'quantity') handleFailure(err)
-          setPreviewFailed(true)
+          setPreviewFailed(kind === 'quantity' ? 'quantity' : true)
         })
     }, PREVIEW_DELAY_MS)
     return () => {

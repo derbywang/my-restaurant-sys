@@ -15,7 +15,7 @@ interface CartPanelProps {
   cartCount: number
   cartTotal: number | null
   cartPreview: CartPreview | null
-  previewFailed: boolean
+  previewFailed: boolean | 'quantity'
   submitting: boolean
   billRequested: boolean
   payingOnline: boolean

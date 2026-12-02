@@ -103,3 +103,23 @@ def announce_no_kitchen(branch, invoice, table, dishes):
             )
     except Exception as e:  # telling the register must not undo the order
         frappe.log_error(f"Could not announce dishes without a kitchen: {e}", "KOT Error")
+
+
+def announce_ticket_problem(branch, invoice, table=None):
+    """The order is saved but its kitchen ticket was not made: tell the registers of the branch, on the channels they
+    listen to for kitchen errors (kot_error_<branch>_<production unit>). The message names the order and shows the
+    register's general line. Nothing is made again here. Sent once the order is committed; telling the registers must
+    never change what happens to the order, so nothing is raised from here."""
+    try:
+        for unit in frappe.get_all("URY Production Unit", filters={"branch": branch}, pluck="name"):
+            publish_to_branch(
+                f"kot_error_{branch}_{unit}",
+                {"invoice": invoice, "table": table, "branch": branch, "production": unit},
+                branch,
+                after_commit=True,
+            )
+    except Exception as e:
+        try:
+            frappe.log_error(f"Could not announce a kitchen ticket problem: {e}", "KOT Error")
+        except Exception:
+            pass

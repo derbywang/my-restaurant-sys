@@ -1783,6 +1783,10 @@ def sync_order(
         # If an exception occurs (e.g., "kot" app not found), it will be caught here without affect the code execution.
         error_msg = f"KOT Creation Failes {str(e)}"            
         frappe.log_error(error_msg, "KOT Error")
+        # the registers of the branch are told (the same way as for the guests' orders); this cannot change the order
+        from ury.ury.api.kitchen_check import announce_ticket_problem
+
+        announce_ticket_problem(invoice.branch, invoice.name, table)
 
     # table status: a table is in use for a dine in order, or when it is a take away table; a take away
     # (delivery, phone) order that was sent with a table of the dining room leaves that table free

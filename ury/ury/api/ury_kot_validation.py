@@ -30,6 +30,8 @@ def get_unprocessed_invoices(start_time, end_time):
         SELECT name, creation
         FROM `tabPOS Invoice`
         WHERE docstatus = 0
+            -- a return (Credit Note) that is still a draft is not an order: nothing is cooked for it
+            AND IFNULL(is_return, 0) = 0
             AND creation BETWEEN %s AND %s
         """,
         (start_time, end_time),

@@ -57,7 +57,8 @@ def jp_receipt_data(doc):
 	"""Everything the print format shows, for a POS Invoice (and the invoice merged into it)."""
 	invoices = [doc]
 	linked = doc.get("custom_merged_pos_invoice")
-	if linked and frappe.db.exists("POS Invoice", linked):
+	# a return is never one bill of a merged pair (it is tied to its original by `return_against`)
+	if linked and not doc.get("is_return") and frappe.db.exists("POS Invoice", linked):
 		invoices.append(frappe.get_doc("POS Invoice", linked))
 
 	rates = {}  # rate -> {"taxable": , "tax": }

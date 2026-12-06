@@ -16,6 +16,32 @@ from frappe.utils import flt
 ROOM = 0.005
 
 
+# The links a sale has to the bills it was merged with or split from. A return is not part of them.
+SALE_LINKS = ("custom_merged_pos_invoice", "custom_split_from")
+SALE_VALUES = ("custom_split_group", "custom_merged_tables")
+
+
+def clear_links_of_the_sale(doc):
+	"""A return carries none of the merge / split links of the bill it gives back.
+
+	Frappe fills EVERY Link field that points to a POS Invoice with the number of the original when the Desk makes a
+	return (frappe/model/mapper.py), not only `return_against`. A return that points to its original as the bill it was
+	merged with or split from shows in the order list as a merged and split bill, with the amount of the original added,
+	and the receipt and the drawer count the original as its partner. `return_against` is what ties a return to its
+	original, and it is not touched. Runs before ERPNext fetches `custom_merged_total` from the linked bill.
+
+	The same goes for what Frappe copies from the original by the name of the field: the split group, the tables put
+	together and the copy of the other bill's items. A bill that was merged or split gives them to its return too."""
+	if not doc.get("is_return"):
+		return
+	for fieldname in SALE_LINKS:
+		doc.set(fieldname, None)
+	doc.set("custom_merged_total", 0)
+	for fieldname in SALE_VALUES:
+		doc.set(fieldname, None)
+	doc.set("custom_merged_pos_invoice_details", [])
+
+
 def validate_return(doc):
 	if not doc.get("is_return"):
 		return

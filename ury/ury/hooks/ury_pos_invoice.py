@@ -3,7 +3,7 @@ from ury.ury.api.branch_realtime import publish_to_branch
 from datetime import datetime
 from frappe.utils import now_datetime, get_time, now, get_datetime
 from ury.ury.api.pos_permissions import can_reduce_sent_items
-from ury.ury.hooks.ury_pos_invoice_return import validate_return
+from ury.ury.hooks.ury_pos_invoice_return import clear_links_of_the_sale, validate_return
 from ury.ury.doctype.ury_order.ury_order import (
     _get_table_group,
     _has_open_pos_invoices_for_cluster,
@@ -22,6 +22,7 @@ def before_validate(doc, method):
     # Must run before ERPNext's own validate: that is where the per-item tax
     # template is picked, using the tax category of the document.
     set_tax_category(doc, method)
+    clear_links_of_the_sale(doc)
 
 
 def validate(doc, method):

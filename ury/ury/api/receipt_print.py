@@ -138,7 +138,10 @@ def drawer_for_settlement(invoice):
 	doc = frappe.get_doc("POS Invoice", invoice)
 	if doc.docstatus != 1:
 		frappe.throw(_("The invoice is not settled yet."), frappe.ValidationError)
-	partners = frappe.get_all("POS Invoice", filters={"custom_merged_pos_invoice": invoice, "docstatus": 1}, pluck="name")
+	# a return that points to this bill is not its partner in a merged bill: its cash is not part of this payment
+	partners = frappe.get_all(
+		"POS Invoice", filters={"custom_merged_pos_invoice": invoice, "docstatus": 1, "is_return": 0}, pluck="name"
+	)
 	cash = change = 0
 	modes = set(cash_modes())
 	for name in [invoice, *partners]:

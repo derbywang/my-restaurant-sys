@@ -202,6 +202,7 @@ CPU 是 Intel Core i5（具体型号待告知，1.0 节 ⑤ 第 6 步的输出�
 
     cd /opt/ury/frappe_docker
     docker build \
+      --no-cache \
       --build-arg=FRAPPE_PATH=https://github.com/frappe/frappe \
       --build-arg=FRAPPE_BRANCH=v15.125.0 \
       --build-arg=PYTHON_VERSION=3.14 \
@@ -229,10 +230,12 @@ CPU 是 Intel Core i5（具体型号待告知，1.0 节 ⑤ 第 6 步的输出�
 - **放后台运行，SSH 断了也不会中断**（日志写进文件，用 `tail -2` 看进度；时间是服务器的日本时间）。演练时用的就是这条（`<标签>` 换成要部署的标签）：
 
       cd /opt/ury/frappe_docker
-      nohup setsid bash -c 'echo "START $(date -Is)"; docker build --progress=plain --build-arg=FRAPPE_PATH=https://github.com/frappe/frappe --build-arg=FRAPPE_BRANCH=v15.125.0 --build-arg=PYTHON_VERSION=3.14 --build-arg=NODE_VERSION=24 --secret=id=apps_json,src=apps.json --tag=ury:<标签> --file=images/custom/Containerfile .; rc=$?; echo "EXIT=$rc $(date -Is)"' > /opt/ury/build-<标签>.log 2>&1 < /dev/null &
+      nohup setsid bash -c 'echo "START $(date -Is)"; docker build --no-cache --progress=plain --build-arg=FRAPPE_PATH=https://github.com/frappe/frappe --build-arg=FRAPPE_BRANCH=v15.125.0 --build-arg=PYTHON_VERSION=3.14 --build-arg=NODE_VERSION=24 --secret=id=apps_json,src=apps.json --tag=ury:<标签> --file=images/custom/Containerfile .; rc=$?; echo "EXIT=$rc $(date -Is)"' > /opt/ury/build-<标签>.log 2>&1 < /dev/null &
 
   日志里要有 `START` 和 `EXIT=0` 才算成功；`EXIT` 不是 0 时先读日志的最后 60 行和 `grep -n -iE "killed|error|ENOSPC|ETIMEDOUT|ECONNRESET|could not resolve"`，判断是内存、网络、磁盘还是应用本身的错误，**不要盲目重跑**。
 - 旧镜像保留最近两个（回退用），更早的 `docker image rm`。
+- **构建必须带 `--no-cache`**（2026-12-07）：`apps.json` 是用 `--secret` 传的，secret 的内容不进缓存键，只改标签名时“装应用”那一层不会失效，会得到旧代码的“新镜像”（构建 5 秒、日志里一堆 `CACHED`，没有任何报错）。**构建完先查内容再叠字体层**：镜像里要有这次新加的文件和字符串（例如 `public_gate.py`、某个新字段名），`EXIT=0` 不能证明内容是新的。耗时明显短于约 13 分钟（不到 5 分钟）就按异常处理。
+- 后台命令后终端若显示 `[1]+ Done`，那是 setsid 的启动进程退出，不是构建结束；看日志里的 `EXIT=`。
 
 ### 2.4.1 加日文字体的一层（叠加构建，2026-11-23）【文件已写、没有在服务器上构建过；待服务器】
 

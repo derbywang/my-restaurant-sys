@@ -119,7 +119,7 @@
     bench --site <站点> ury-datapack /home/frappe/pack/shop.xlsx \
       --ordering /home/frappe/pack/ordering.json \
       --images /home/frappe/pack/images \
-      --public-url https://order.smst.app --local-url http://ury.lan \
+      --public-url https://<公開ホスト名> --local-url http://ury.lan \
       --ask-qr-secret
 
 （没有图片就去掉 `--images`；`--public-url` / `--local-url` 只对**新建**的 Profile 有用，已有的 Profile 永远不改网址。）
@@ -154,7 +154,7 @@
 
     bench --site <站点> ury-datapack /home/frappe/pack/shop.xlsx \
       --ordering /home/frappe/pack/ordering.json --images /home/frappe/pack/images \
-      --public-url https://order.smst.app --local-url http://ury.lan \
+      --public-url https://<公開ホスト名> --local-url http://ury.lan \
       --ask-qr-secret --apply
 
 命令会再显示一遍计划，问「この内容で取り込みますか？」，回答 `y` 才继续。然后：
@@ -205,7 +205,7 @@
 
 **二维码和平板**
 - [ ] 二维码密钥：`deploy_check` 的 `self ordering profile` 无 FAIL（样例令牌签名通过）
-- [ ] 用手机**流量**（不连店内 Wi-Fi）扫一张贴好的二维码：打开 `https://order.smst.app/order/?t=…`，没有证书警告，显示「未開放」（店还没开班）
+- [ ] 用手机**流量**（不连店内 Wi-Fi）扫一张贴好的二维码：打开 `https://<公開ホスト名>/order/?t=…`，没有证书警告，显示「未開放」（店还没开班）
 - [ ] 一台平板打开固定地址：显示等待画面（不用重新登记）
 - [ ] 密钥临时文件（如果用了）已删除；shell 历史里没有密钥（命令没有这个选项，所以不会有）
 - [ ] 正式站点的外带二维码已关闭：Desk 的 URY Self Ordering Profile 里「Enable QR Pickup Ordering」**没有勾**。**这一项默认是勾上的。** 导出的设备文件会带上 Profile 的设置，所以排练站点上也要先关掉；正式站点导入后仍要看一次

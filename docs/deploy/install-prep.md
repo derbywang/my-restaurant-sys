@@ -242,3 +242,21 @@
 担当：＿＿
 連絡先：＿＿
 ```
+
+
+## 税込モードの店の導入（价格模式、发票登记、折扣）
+
+设计见 `docs/design/tax-inclusive-mode.md`。**新增了 DocType 字段（URY Restaurant），所以升级到这一版必须 `bench migrate`**（先备份）。
+
+1. 价格模式：`URY Restaurant.price_mode`（默认 Tax Exclusive）。税込菜单的店设为 Tax Inclusive，数据包的价格列就是税込价（导入计划会明示「このサイトは税込モードです」并列出前几行）。有未结算的单（未付款）时不能切换，系统会拒绝保存。
+2. 发票登记：`URY Restaurant.invoice_registered`（默认未登记）。未登记的店收据不印登记号。登记后填 `receipt_registration_number`（空则用 Company 的 tax_id）。屋号、事业者名、地址、电话和是否印出也在这里。
+   **已登记（适格请求书发行事业者）的店，开启步骤**（Desk → URY Restaurant → 该餐厅；下面的值全是架空示例，真值只在站点上填，不进仓库）：
+   - ① 勾选 `invoice_registered`；
+   - ② `receipt_registration_number` 填 `T` + 13 位数字（例：`T0000000000000`；位数不对 `deploy_check` 的「registration number」会警告）；
+   - ③ `receipt_business_name` 填**登记的名称**（法人名或登记的事业者名，例：`架空商事株式会社`），并勾选 `receipt_show_business_name`——收据上写的名称必须是登记名称，只有屋号（`receipt_trade_name`）不够；
+   - ④ 填地址、电话（`receipt_address`、`receipt_phone`）并确认勾选了显示；
+   - ⑤ 在 POS 上打一张已付款的收据，核对：名称、「登録番号 T…」、日期、品名、「10%対象（税込）」、「（内）消費税等 10%」、合計。
+   登记状态和登记号对不上（已登记但号码空/位数不对；未登记但填了正确的号）时，`deploy_check` 会警告。
+3. 折扣：12/20 无效运用。POS Profile 的 Enable Discount 和 Allow User to Edit Discount **两个都关**。**跑过向导之后要再确认**（向导会把两者都关的日本店的折扣重新打开）。
+4. `deploy_check` 会警告：折扣开着、价格模式和税模板的 Included in Basic Rate 不一致、登记状态和登记号不一致。
+5. 同一张单只能退一次（URY 的规则）；没有累积退货。

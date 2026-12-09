@@ -13,6 +13,7 @@ import re
 import frappe
 from frappe.utils import flt, get_datetime
 
+from ury.overrides.pos_invoice import is_inclusive
 from ury.setup.cashless import CREDIT_CARD_MODES
 from ury.ury.api.merged_bill import table_label
 
@@ -68,10 +69,11 @@ def jp_receipt_data(doc):
 		standard = _standard_rate(invoice)
 		lines, by_rate = _lines_and_rates(invoice, standard)
 		for rate, amounts in by_rate.items():
-			total = rates.setdefault(rate, {"taxable": 0, "tax": 0, "gross": 0})
+			total = rates.setdefault(rate, {"taxable": 0, "tax": 0, "gross": 0, "incl": 0})
 			total["taxable"] += amounts["taxable"]
 			total["tax"] += amounts["tax"]
 			total["gross"] += amounts["gross"]
+			total["incl"] += amounts["taxable"] + amounts["tax"]
 		sections.append(
 			{
 				"name": invoice.name,
@@ -85,23 +87,36 @@ def jp_receipt_data(doc):
 	# bills (`apply_pair_tax`). Working it out again would use the rounding the shop has set NOW, not the one of the sale.
 	settled = all(invoice.docstatus == 1 for invoice in invoices)
 	merged_tax = _merged_tax_of_rates(invoices, rates) if len(invoices) > 1 and not settled else None
+	inclusive = is_inclusive(doc)
 	if merged_tax:
 		# two bills not paid yet, handed over as one: the tax of each rate is rounded once for the merged taxable amount
 		for rate, tax in merged_tax.items():
 			rates[rate]["tax"] = tax
+			if inclusive:  # the prices include the tax: what is left of the amount with tax is the taxable amount
+				rates[rate]["taxable"] = rates[rate]["incl"] - tax
 
 	paid = doc.docstatus == 1
 	standard = max([*rates, 0])
-	company = _company_info(doc.company)
+	company = _receipt_identity(doc, _company_info(doc.company))
 	posting = get_datetime(f"{doc.posting_date} {doc.posting_time}")
 	subtotal = sum(flt(i.total) for i in invoices)
 	discount = sum(flt(i.discount_amount) for i in invoices)
+	if inclusive:  # the discount was taken off the net amount; with prices that include the tax it is what the guest saved
+		discount = sum(_discount_of(a, True) for a in rates.values())
 	change = sum(flt(i.change_amount) for i in invoices)
 
 	return ReceiptData({
-		"title": "領収書" if paid else "ご請求明細",
+		"title": "返品伝票" if doc.get("is_return") else ("領収書" if paid else "ご請求明細"),
+		# a return slip (docs/design/tax-inclusive-mode.md): the original slip, the day, the amount given back with the tax in it
+		# (as positive numbers: the title says it is money going back), the way it was given back
+		"is_return": bool(doc.get("is_return")),
+		"return_against": doc.get("return_against") or "",
+		"posting_label": "返品日 " if doc.get("is_return") else "",
+		"refund_total": yen(abs(flt(doc.rounded_total or doc.grand_total))),
+		"refund_tax": yen(abs(sum(amounts["tax"] for amounts in rates.values()))),
+		"refund_methods": _refund_methods(doc) if doc.get("is_return") else "",
 		"paid": paid,
-		"company": doc.company,
+		"company": company.pop("shop_name", doc.company),
 		"branch": doc.get("branch") or "",
 		**company,
 		"posting": posting.strftime("%Y年%m月%d日 %H:%M"),
@@ -112,21 +127,27 @@ def jp_receipt_data(doc):
 		"has_reduced": any(line["reduced"] for section in sections for line in section["lines"]),
 		"subtotal": yen(subtotal),
 		"discount": yen(discount) if discount else "",
+		"inclusive": inclusive,
+		# prices with the tax: what is in the total but is not taxed at any rate (a service charge item at 0%)
+		"untaxed": yen(sum(flt(i.rounded_total or i.grand_total) for i in invoices) - sum(a["incl"] for a in rates.values()))
+		if inclusive and abs(sum(flt(i.rounded_total or i.grand_total) for i in invoices) - sum(a["incl"] for a in rates.values())) > 0.5
+		else "",
 		"rates": [
 			{
 				"rate": _rate_label(rate),
 				"taxable": yen(amounts["taxable"]),
 				"tax": yen(amounts["tax"]),
+				"incl": yen(amounts["incl"]),
 				"reduced": 0 < rate < standard,
 				# a discount on the whole order, by rate: before it, the discount, (after it is "taxable")
-				"gross": yen(amounts["gross"]) if _discount_of(amounts) else "",
-				"discount": yen(_discount_of(amounts)) if _discount_of(amounts) else "",
+				"gross": yen(amounts["gross"]) if _discount_of(amounts, inclusive) else "",
+				"discount": yen(_discount_of(amounts, inclusive)) if _discount_of(amounts, inclusive) else "",
 			}
 			for rate, amounts in sorted(rates.items(), reverse=True)
 		],
 		"total": yen(
 			sum(flt(i.net_total) for i in invoices) + sum(amounts["tax"] for amounts in rates.values())
-			if merged_tax
+			if merged_tax and not inclusive
 			else sum(flt(i.rounded_total or i.grand_total) for i in invoices)
 		),
 		**(
@@ -138,9 +159,10 @@ def jp_receipt_data(doc):
 	})
 
 
-def _discount_of(amounts):
-	"""The part of a rate's amount that the discount on the whole order took off (0 when there was none)."""
-	discount = flt(amounts.get("gross")) - flt(amounts.get("taxable"))
+def _discount_of(amounts, inclusive=False):
+	"""The part of a rate's amount that the discount on the whole order took off (0 when there was none). With prices that
+	include the tax the amount after the discount is the taxable amount plus its tax."""
+	discount = flt(amounts.get("gross")) - (flt(amounts.get("incl")) if inclusive else flt(amounts.get("taxable")))
 	return discount if discount > 0.5 else 0
 
 
@@ -181,6 +203,19 @@ def _payment_lines(invoices):
 	}
 
 
+def _refund_methods(doc):
+	"""How a return was given back: the modes of the negative payment rows (現金 for the cash mode, whatever its name)."""
+	methods = []
+	for payment in doc.payments:
+		if flt(payment.amount) >= 0:
+			continue
+		is_cash = frappe.db.get_value("Mode of Payment", payment.mode_of_payment, "type") == "Cash"
+		label = "現金" if is_cash else payment.mode_of_payment
+		if label not in methods:
+			methods.append(label)
+	return "、".join(methods)
+
+
 def _credit_note(cashless, methods):
 	"""The note for a credit card: the whole-bill text when the card is the only method, the card-part text when another
 	method (cash, a wallet, another card) paid a part."""
@@ -191,6 +226,42 @@ def _credit_note(cashless, methods):
 
 def _rate_label(rate):
 	return f"{rate:g}%"
+
+
+def _receipt_identity(doc, info):
+	"""What the top of the receipt says, by the settings of the restaurant (URY Restaurant: invoice_registered, the trade
+	name, business name, registration number, address, phone and which of them are printed). A restaurant that is not a
+	registered invoice issuer (the default) prints NO registration number and no 「登録番号 未設定」: the receipt is a plain
+	領収書 / ご請求明細 with the amounts by tax rate, the tax in them and the total."""
+	restaurant = doc.get("restaurant")
+	if not restaurant and doc.get("pos_profile"):
+		restaurant = frappe.get_cached_value("POS Profile", doc.pos_profile, "restaurant")
+	settings = (
+		frappe.db.get_value(
+			"URY Restaurant",
+			restaurant,
+			[
+				"invoice_registered", "receipt_trade_name", "receipt_business_name", "receipt_registration_number",
+				"receipt_address", "receipt_phone", "receipt_show_trade_name", "receipt_show_business_name",
+				"receipt_show_address", "receipt_show_phone",
+			],
+			as_dict=True,
+		)
+		if restaurant
+		else None
+	) or {}
+	registered = bool(settings.get("invoice_registered"))
+	number = (settings.get("receipt_registration_number") or "").strip() or info["registration_number"]
+	out = {
+		"shop_name": (settings.get("receipt_trade_name") or doc.company) if settings.get("receipt_show_trade_name", 1) else doc.company,
+		"business_name": settings.get("receipt_business_name") or "" if settings.get("receipt_show_business_name") else "",
+		"registration_shown": registered,
+		"registration_number": number if registered else "",
+		"registration_valid": registered and is_registration_number(number),
+		"address": (settings.get("receipt_address") or info["address"]) if settings.get("receipt_show_address", 1) else "",
+		"phone": (settings.get("receipt_phone") or info["phone"]) if settings.get("receipt_show_phone", 1) else "",
+	}
+	return out
 
 
 def _company_info(company):
@@ -320,6 +391,10 @@ def _merged_tax_of_rates(invoices, rates):
 		return None
 	mode = rounding_mode_of(invoices[0])
 	precision = invoices[0].taxes[0].precision("tax_amount")
+	if is_inclusive(invoices[0]):
+		from ury.overrides.pos_invoice import tax_of_gross
+
+		return {rate: float(tax_of_gross(amounts["incl"], rate, precision, mode)) for rate, amounts in rates.items() if mode in ROUNDING_MODES}
 	return {rate: float(tax_of_rate(amounts["taxable"], rate, precision, mode)) for rate, amounts in rates.items() if mode in ROUNDING_MODES}
 
 

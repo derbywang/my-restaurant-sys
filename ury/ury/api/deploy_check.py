@@ -422,11 +422,48 @@ def _check_login_page():
 
 
 def _check_tax_id():
+	"""The invoice registration of each restaurant (URY Restaurant.invoice_registered) and the number: a registered
+	restaurant needs a valid number (T + 13 digits); a number on the Company of a restaurant that is not registered is
+	not printed (the receipt of an unregistered restaurant has no registration number)."""
 	found = []
-	for company in {r.company for r in _restaurants() if r.company}:
-		tax_id = frappe.db.get_value("Company", company, "tax_id") or ""
-		if not re.fullmatch(r"T\d{13}", tax_id.strip()):
-			found.append((WARN, f"company {company}: the registration number (tax_id) is {tax_id!r}, not T + 13 digits"))
+	for restaurant in frappe.get_all(
+		"URY Restaurant", fields=["name", "company", "invoice_registered", "receipt_registration_number"]
+	):
+		company_id = (frappe.db.get_value("Company", restaurant.company, "tax_id") or "").strip() if restaurant.company else ""
+		number = (restaurant.receipt_registration_number or "").strip() or company_id
+		valid = bool(re.fullmatch(r"T\d{13}", number))
+		if restaurant.invoice_registered and not valid:
+			found.append((WARN, f"restaurant {restaurant.name} (company {restaurant.company}): registered as an invoice issuer, but the registration number is {number!r}, not T + 13 digits"))
+		elif not restaurant.invoice_registered and valid:
+			found.append((WARN, f"restaurant {restaurant.name} (company {restaurant.company}): has a registration number but is not registered as an invoice issuer (invoice_registered is off): the receipt prints no number"))
+	return found
+
+
+def _check_price_mode():
+	"""URY Restaurant.price_mode against the tax template: a tax-exclusive restaurant whose template rows say 'included in
+	basic rate' would have ERPNext take its prices as tax-included (the old 5% setup of the wizard)."""
+	found = []
+	for restaurant in frappe.get_all("URY Restaurant", fields=["name", "default_tax_template", "price_mode"]):
+		if not restaurant.default_tax_template:
+			continue
+		rows = frappe.get_all(
+			"Sales Taxes and Charges",
+			filters={"parent": restaurant.default_tax_template, "parenttype": "Sales Taxes and Charges Template"},
+			fields=["included_in_print_rate"],
+		)
+		inclusive_rows = any(row.included_in_print_rate for row in rows)
+		if (restaurant.price_mode or "Tax Exclusive") == "Tax Exclusive" and inclusive_rows:
+			found.append((WARN, f"restaurant {restaurant.name}: price_mode is Tax Exclusive but the tax template {restaurant.default_tax_template} has rows 'Included in Basic Rate' (the two disagree)"))
+	return found
+
+
+def _check_discount():
+	"""Discounts on the whole order: a shop that starts without them has both switches of the POS Profile off."""
+	found = []
+	for profile in frappe.get_all("POS Profile", filters={"restaurant": ("is", "set"), "disabled": 0}, fields=["name", "custom_enable_discount", "allow_discount_change"]):
+		on = [label for label, value in (("Enable Discount", profile.custom_enable_discount), ("Allow User to Edit Discount", profile.allow_discount_change)) if value]
+		if on:
+			found.append((WARN, f"POS Profile {profile.name}: the discount is on ({', '.join(on)}); the setup wizard turns it on again when both are off"))
 	return found
 
 
@@ -712,6 +749,8 @@ CHECKS = (
 	("error page", _check_error_traceback),
 	("login page", _check_login_page),
 	("registration number", _check_tax_id),
+	("price mode", _check_price_mode),
+	("discount", _check_discount),
 	("receipt format", _check_receipt_format),
 	("payment method accounts", _check_payment_accounts),
 	("POS Profile print settings", _check_print_settings),

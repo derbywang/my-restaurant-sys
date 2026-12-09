@@ -6,6 +6,7 @@
     "total_incl_tax": "合计（含税）",
     "ordered": "已点",
     "tax_line": "{{rate}}%对象 {{base}} 的消费税",
+    "tax_line_inclusive": "内含消费税 {{rate}}%",
     "order_so_far": "已点的内容",
     "order_total_incl_tax": "预计结账金额（含税）",
     "title": "购物车",

@@ -6,6 +6,7 @@
     "total_incl_tax": "Total (tax incl.)",
     "ordered": "Already ordered",
     "tax_line": "Tax on {{base}} at {{rate}}%",
+    "tax_line_inclusive": "Tax included ({{rate}}%)",
     "order_so_far": "Your order so far",
     "order_total_incl_tax": "Amount due (tax incl.)",
     "title": "Cart",

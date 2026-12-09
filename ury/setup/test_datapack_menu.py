@@ -576,6 +576,19 @@ class TestPriceNotes(RolledBack):
 		for words in ("シート「メニュー」5行目", f"「{TUNA}」", "税抜価格 455円", "50の倍数ではありません（食品）", "店内10%と持ち帰り8%で消費税に端数", "取り込みは止めません"):
 			self.assertIn(words, note)
 
+	def test_a_tax_inclusive_restaurant_has_no_multiple_rule(self):
+		# Tax Inclusive: the price is what the guest pays, so 455 is a fine price and the plan says it is read as such
+		previous = frappe.db.get_value("URY Restaurant", RESTAURANT, "price_mode")
+		self.addCleanup(frappe.db.set_value, "URY Restaurant", RESTAURANT, "price_mode", previous or "Tax Exclusive")
+		frappe.db.set_value("URY Restaurant", RESTAURANT, "price_mode", "Tax Inclusive")
+		result = importer.plan_menu(self.food(455))
+		self.assertEqual(result.errors, [])
+		self.assertEqual(len(result.notes), 2, result.notes)
+		self.assertIn("このサイトは税込モードです。価格列を税込価格として取り込みます", result.notes[0])
+		self.assertNotIn("倍数ではありません", " ".join(result.notes))
+		self.assertIn(f"{TUNA} 455円", result.notes[1])  # the first rows, with the price they are imported at
+		self.assertTrue(any("税込 455" in a.detail for a in result.actions), result.actions)
+
 	def test_food_with_a_fraction_only_taking_away(self):
 		note = self.one_note(self.food(510))
 		self.assertIn("）。持ち帰り8%で消費税に端数", note)

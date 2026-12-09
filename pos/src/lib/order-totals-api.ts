@@ -22,6 +22,8 @@ export interface OrderTotalsTax {
 }
 
 export interface OrderTotals {
+  /** The prices include the tax (price mode Tax Inclusive): say 内消費税, do not show the amount without tax. */
+  inclusive?: boolean;
   currency: string;
   /** Sum of the items, without tax, before the discount. */
   total: number;

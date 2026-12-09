@@ -129,6 +129,8 @@ export interface CartPreview {
   rounded_total: number
   /** The dishes already ordered, which are part of `rounded_total`. */
   ordered_total: number
+  /** The prices include the tax: the tax is shown as 内消費税, without the amount it is calculated on. */
+  inclusive?: boolean
   taxes: { rate: number; taxable_amount: number; tax_amount: number }[]
 }
 

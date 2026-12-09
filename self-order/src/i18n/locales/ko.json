@@ -6,6 +6,7 @@
     "total_incl_tax": "합계 (세금 포함)",
     "ordered": "주문 완료",
     "tax_line": "{{rate}}% 대상 {{base}}의 소비세",
+    "tax_line_inclusive": "포함 소비세 {{rate}}%",
     "order_so_far": "주문한 내용",
     "order_total_incl_tax": "결제 예정 금액 (세금 포함)",
     "title": "장바구니",

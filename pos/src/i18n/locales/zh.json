@@ -104,6 +104,7 @@
     "subtotal": "小计",
     "discount": "折扣",
     "tax_line": "消费税 {{rate}}%（对象 {{base}}）",
+    "tax_line_inclusive": "内含消费税 {{rate}}%",
     "amount_changed": "应付金额已变更为 {{amount}}，请确认。",
     "adjustment": "尾数调整",
     "total": "合计",
@@ -115,6 +116,7 @@
     "success": "结账成功：已收 {{amount}}",
     "stamp_notice": "收取的现金不含税为 {{amount}}，达到 5 万日元以上。纸质收据需要贴收入印纸。",
     "tax_before_discount": "{{rate}}%对象 折扣前（不含税）",
+    "tax_before_discount_inclusive": "{{rate}}%对象 折扣前（含税）",
     "tax_discount": "　折扣 {{rate}}%对象",
     "cash": "现金"
   },

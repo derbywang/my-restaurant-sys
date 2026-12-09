@@ -53,6 +53,7 @@ from ury.ury.doctype.ury_order.ury_order import (
     price_items_for_invoice,
     table_seated_at,
 )
+from ury.overrides.pos_invoice import is_inclusive
 from ury.ury.api.order_totals import cart_document, prices_incl_tax, tax_of, totals_of
 from ury.ury.api.ury_kot_generate import kot_execute
 
@@ -838,8 +839,8 @@ def _sanitize_invoice_for_customer(invoice, language=None):
                 "item_name": names.get(row.item_code, row.item_name),
                 "qty": row.qty,
                 "comment": row.comment,
-                "price_incl_tax": row.net_rate + tax_of(invoice, row, row.net_rate),
-                "amount_incl_tax": row.net_amount + tax_of(invoice, row, row.net_amount),
+                "price_incl_tax": row.rate if is_inclusive(invoice) else row.net_rate + tax_of(invoice, row, row.net_rate),
+                "amount_incl_tax": row.amount if is_inclusive(invoice) and not invoice.get("discount_amount") else row.net_amount + tax_of(invoice, row, row.net_amount),
             }
             for row in invoice.items
         ],
@@ -1041,7 +1042,7 @@ def preview_customer_cart(session, items):
         ]
         ordered_total = (invoice.rounded_total or invoice.grand_total) if invoice_name else 0
         if not ordered and not cart:
-            return {"currency": None, "rounded_total": 0, "ordered_total": 0, "taxes": []}
+            return {"currency": None, "rounded_total": 0, "ordered_total": 0, "taxes": [], "inclusive": False}
 
         doc = cart_document(
             ordered + cart, profile.pos_profile, order_type, _default_customer(profile),
@@ -1053,6 +1054,7 @@ def preview_customer_cart(session, items):
         "currency": totals["currency"],
         "rounded_total": totals["rounded_total"],
         "ordered_total": ordered_total,
+        "inclusive": totals.get("inclusive", False),
         "taxes": [
             {"rate": t["rate"], "taxable_amount": t["taxable_amount"], "tax_amount": t["tax_amount"]}
             for t in totals["taxes"]

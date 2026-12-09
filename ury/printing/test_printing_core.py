@@ -310,7 +310,7 @@ def ink_columns(bits, width_bytes, height):
 	return [x for x in range(width_bytes * 8) if any(bits[y * width_bytes + x // 8] & (0x80 >> (x % 8)) for y in range(height))]
 
 
-def receipt_page(names, total="¥1,000", stamp=False):
+def receipt_page(names, total="¥1,000", stamp=False, ret=False):
 	"""The real template (ury/templates/print_formats/ury_jp_receipt.html) drawn with made-up data, inside the page Frappe puts
 	around it. Plain jinja2: the template only reads `r`, which the site would have made with `jp_receipt_data`."""
 	import re
@@ -330,6 +330,11 @@ def receipt_page(names, total="¥1,000", stamp=False):
 		"rates": [{"rate": "10%", "reduced": False, "discount": "", "gross": "", "taxable": total, "tax": "¥90"}],
 		"stamp_box": "収入印紙" if stamp else "",
 	}
+	if ret:  # a return slip: what jp_receipt_data adds for `is_return`
+		r.update(
+			title="返品伝票", is_return=True, return_against="INV-0", posting_label="返品日 ", refund_total=total, refund_tax="¥90",
+			refund_methods="現金", paid=True, registration_valid=False,
+		)
 	html = jinja2.Template(source).render(r=r, doc={"name": "INV-1"})
 	return FRAPPE_PAGE.split('<div class="print-format-gutter">')[0] + '<div class="print-format-gutter"><div class="print-format">' + html + "</div></div></body></html>"
 
@@ -500,6 +505,34 @@ class TestTheReceiptOn58mmPaper(unittest.TestCase):
 		columns = ink_columns(bits, width_bytes, height)
 		self.assertLessEqual(max(columns), 383)
 		self.assertGreaterEqual(max(columns), 383 - 12)  # the box sits at the right edge (margin: 8px 0 0 auto)
+
+
+class TestAReturnSlipOnThePaper(unittest.TestCase):
+	"""The return slip (「返品伝票」) with the real template: its words, and that it fits the 80 mm and the 58 mm paper."""
+
+	def words(self):
+		import re
+
+		html = receipt_page(["寿司盛り合わせ"], total="¥11,000", ret=True)
+		html = re.sub(r"<style.*?</style>", "", html, flags=re.S)
+		return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html))
+
+	def test_the_slip_says_what_it_is_and_what_goes_back(self):
+		words = self.words()
+		for part in ("返品伝票", "元の伝票 No. INV-0", "返品日 2026年11月17日", "返金額（税込） ¥11,000", "（内）消費税等 ¥90", "返金方法：現金"):
+			self.assertIn(part, words)
+		self.assertNotIn("領収書", words)
+		self.assertNotIn("適格", words)
+		self.assertNotIn("請求書", words)
+
+	@unittest.skipUnless(HAS_WKHTMLTOIMAGE, "wkhtmltoimage is not installed")
+	def test_the_slip_fits_both_papers(self):
+		for paper, dots in ((80, 576), (58, 384)):
+			bits, width_bytes, height = bitmap.receipt_raster(receipt_page(["寿司盛り合わせ"], total="¥11,000", ret=True), paper)
+			columns = ink_columns(bits, width_bytes, height)
+			self.assertLessEqual(min(columns), 8, "%d mm" % paper)
+			self.assertLessEqual(max(columns), dots - 1, "%d mm" % paper)
+			self.assertGreaterEqual(max(columns), dots - 12, "%d mm: the amounts end at the right edge" % paper)
 
 
 class TestThePageAroundTheReceipt(unittest.TestCase):

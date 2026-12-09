@@ -104,6 +104,7 @@
     "subtotal": "Subtotal",
     "discount": "Discount",
     "tax_line": "Tax {{rate}}% (on {{base}})",
+    "tax_line_inclusive": "Tax {{rate}}% (included)",
     "amount_changed": "The amount due changed to {{amount}}. Please check it before paying.",
     "adjustment": "Adjustment",
     "total": "Total",
@@ -115,6 +116,7 @@
     "success": "Payment successful: {{amount}} received",
     "stamp_notice": "The cash received is {{amount}} without tax, which is 50,000 yen or more. A paper receipt needs a revenue stamp (収入印紙).",
     "tax_before_discount": "{{rate}}% base before discount (excl. tax)",
+    "tax_before_discount_inclusive": "{{rate}}% amount before discount (incl. tax)",
     "tax_discount": "  Discount on {{rate}}% base",
     "cash": "Cash"
   },

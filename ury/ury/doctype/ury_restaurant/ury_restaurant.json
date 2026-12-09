@@ -25,7 +25,26 @@
   "column_break_vo5jt",
   "default_room",
   "order_type_wise_menu",
-  "order_type_menu"
+  "order_type_menu",
+  "pricing_section",
+  "price_mode",
+  "service_charge_section",
+  "service_charge_enabled",
+  "service_charge_rate",
+  "service_charge_rounding",
+  "service_charge_taxable",
+  "receipt_section",
+  "invoice_registered",
+  "receipt_trade_name",
+  "receipt_business_name",
+  "receipt_registration_number",
+  "receipt_column_break",
+  "receipt_address",
+  "receipt_phone",
+  "receipt_show_trade_name",
+  "receipt_show_business_name",
+  "receipt_show_address",
+  "receipt_show_phone"
  ],
  "fields": [
   {
@@ -138,11 +157,126 @@
    "fieldtype": "Table",
    "label": "Order Type Menu",
    "options": "Order Type Menu"
+  },
+  {
+   "fieldname": "pricing_section",
+   "fieldtype": "Section Break",
+   "label": "Pricing"
+  },
+  {
+   "fieldname": "price_mode",
+   "fieldtype": "Select",
+   "label": "Price Mode",
+   "options": "Tax Exclusive\nTax Inclusive",
+   "default": "Tax Exclusive",
+   "description": "Tax Inclusive: the menu prices are the prices the guest pays (tax included); the tax of each rate is worked out from the total, cut once per bill. Tax Exclusive: the menu prices are before tax."
+  },
+  {
+   "fieldname": "service_charge_section",
+   "fieldtype": "Section Break",
+   "label": "Service Charge (reserved)"
+  },
+  {
+   "fieldname": "service_charge_enabled",
+   "fieldtype": "Check",
+   "label": "Service Charge Enabled",
+   "default": "0",
+   "description": "Reserved. Nothing calculates the service charge automatically yet; it is entered as an item."
+  },
+  {
+   "fieldname": "service_charge_rate",
+   "fieldtype": "Percent",
+   "label": "Service Charge Rate",
+   "depends_on": "service_charge_enabled"
+  },
+  {
+   "fieldname": "service_charge_rounding",
+   "fieldtype": "Select",
+   "label": "Service Charge Rounding",
+   "options": "Round Down\nRound Half Up",
+   "default": "Round Down",
+   "depends_on": "service_charge_enabled"
+  },
+  {
+   "fieldname": "service_charge_taxable",
+   "fieldtype": "Check",
+   "label": "Service Charge Is Taxable",
+   "default": "1",
+   "depends_on": "service_charge_enabled"
+  },
+  {
+   "fieldname": "receipt_section",
+   "fieldtype": "Section Break",
+   "label": "Receipt and Invoice Registration"
+  },
+  {
+   "fieldname": "invoice_registered",
+   "fieldtype": "Check",
+   "label": "Registered Invoice Issuer",
+   "default": "0",
+   "description": "Off (default): the receipt prints no registration number and is a plain receipt (領収書 / ご請求明細). On: it prints the registration number."
+  },
+  {
+   "fieldname": "receipt_trade_name",
+   "fieldtype": "Data",
+   "label": "Trade Name (屋号)"
+  },
+  {
+   "fieldname": "receipt_business_name",
+   "fieldtype": "Data",
+   "label": "Business Name (事業者名)"
+  },
+  {
+   "fieldname": "receipt_registration_number",
+   "fieldtype": "Data",
+   "label": "Registration Number",
+   "depends_on": "invoice_registered",
+   "description": "T and 13 digits. Empty: the number of the Company is used."
+  },
+  {
+   "fieldname": "receipt_column_break",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "receipt_address",
+   "fieldtype": "Small Text",
+   "label": "Address on the Receipt",
+   "description": "Empty: the address of the Company."
+  },
+  {
+   "fieldname": "receipt_phone",
+   "fieldtype": "Data",
+   "label": "Phone on the Receipt",
+   "description": "Empty: the phone of the Company."
+  },
+  {
+   "fieldname": "receipt_show_trade_name",
+   "fieldtype": "Check",
+   "label": "Print the Trade Name",
+   "default": "1"
+  },
+  {
+   "fieldname": "receipt_show_business_name",
+   "fieldtype": "Check",
+   "label": "Print the Business Name",
+   "default": "0"
+  },
+  {
+   "fieldname": "receipt_show_address",
+   "fieldtype": "Check",
+   "label": "Print the Address",
+   "default": "1"
+  },
+  {
+   "fieldname": "receipt_show_phone",
+   "fieldtype": "Check",
+   "label": "Print the Phone",
+   "default": "1"
   }
  ],
  "image_field": "image",
  "links": [],
- "modified": "2026-09-02 19:26:50.306615",
+ "modified": "2026-12-09 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "URY",
  "name": "URY Restaurant",

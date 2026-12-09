@@ -363,10 +363,57 @@ class TestSiteAndPayment(Rollback, URYTestCase):
 		self.assertIn(deploy_check._check_error_traceback, [check for _name, check in deploy_check.CHECKS])
 
 	def test_the_registration_number(self):
+		from ury.setup.test_site import RESTAURANT
+
+		restaurant_fields = ("invoice_registered", "receipt_registration_number")
+		before = frappe.db.get_value("URY Restaurant", RESTAURANT, restaurant_fields, as_dict=True)
+		self.addCleanup(lambda: [frappe.db.set_value("URY Restaurant", RESTAURANT, k, v) for k, v in before.items()])
+		frappe.db.set_value("URY Restaurant", RESTAURANT, "receipt_registration_number", "")
+		# registered with a good number: fine
+		frappe.db.set_value("URY Restaurant", RESTAURANT, "invoice_registered", 1)
 		frappe.db.set_value("Company", COMPANY, "tax_id", "T1234567890123")
-		self.assertFalse(mentions(levels(deploy_check._check_tax_id), COMPANY))
+		self.assertFalse(mentions(levels(deploy_check._check_tax_id), RESTAURANT))
+		# registered, number wrong
 		frappe.db.set_value("Company", COMPANY, "tax_id", "1234")
-		self.assertTrue(mentions(levels(deploy_check._check_tax_id), COMPANY, deploy_check.WARN))
+		self.assertTrue(mentions(levels(deploy_check._check_tax_id), RESTAURANT, deploy_check.WARN))
+		# not registered but a number is there (the receipt prints none)
+		frappe.db.set_value("URY Restaurant", RESTAURANT, "invoice_registered", 0)
+		frappe.db.set_value("Company", COMPANY, "tax_id", "T1234567890123")
+		self.assertTrue(mentions(levels(deploy_check._check_tax_id), "not registered", deploy_check.WARN))
+		# not registered, no number: nothing to say
+		frappe.db.set_value("Company", COMPANY, "tax_id", "")
+		self.assertFalse(mentions(levels(deploy_check._check_tax_id), RESTAURANT))
+
+	def test_the_price_mode_and_the_tax_template(self):
+		from ury.setup.test_site import RESTAURANT
+
+		template = frappe.db.get_value("URY Restaurant", RESTAURANT, "default_tax_template")
+		if not template:
+			self.skipTest("the test restaurant has no tax template")
+		rows = frappe.get_all("Sales Taxes and Charges", filters={"parent": template}, pluck="name")
+		before = frappe.db.get_value("URY Restaurant", RESTAURANT, "price_mode")
+		self.addCleanup(frappe.db.set_value, "URY Restaurant", RESTAURANT, "price_mode", before)
+		for row in rows:
+			self.addCleanup(frappe.db.set_value, "Sales Taxes and Charges", row, "included_in_print_rate", 0)
+		frappe.db.set_value("URY Restaurant", RESTAURANT, "price_mode", "Tax Exclusive")
+		self.assertEqual(levels(deploy_check._check_price_mode), [])
+		for row in rows:
+			frappe.db.set_value("Sales Taxes and Charges", row, "included_in_print_rate", 1)
+		self.assertTrue(mentions(levels(deploy_check._check_price_mode), RESTAURANT, deploy_check.WARN))
+		frappe.db.set_value("URY Restaurant", RESTAURANT, "price_mode", "Tax Inclusive")
+		self.assertEqual(levels(deploy_check._check_price_mode), [])
+
+	def test_a_discount_that_is_on_is_listed(self):
+		from ury.setup.test_site import POS_PROFILE
+
+		fields = ("custom_enable_discount", "allow_discount_change")
+		before = frappe.db.get_value("POS Profile", POS_PROFILE, fields, as_dict=True)
+		self.addCleanup(lambda: [frappe.db.set_value("POS Profile", POS_PROFILE, k, v) for k, v in before.items()])
+		for field in fields:
+			frappe.db.set_value("POS Profile", POS_PROFILE, field, 0)
+		self.assertFalse(mentions(levels(deploy_check._check_discount), POS_PROFILE))
+		frappe.db.set_value("POS Profile", POS_PROFILE, "custom_enable_discount", 1)
+		self.assertTrue(mentions(levels(deploy_check._check_discount), POS_PROFILE, deploy_check.WARN))
 
 	def test_the_receipt_format_must_be_the_template_file(self):
 		from ury.setup.jp_tax import RECEIPT_FORMAT, refresh_receipt_format

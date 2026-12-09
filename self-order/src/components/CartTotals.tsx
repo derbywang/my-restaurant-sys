@@ -30,7 +30,7 @@ function CartTotals({ preview, failed = false }: CartTotalsProps) {
       )}
       {preview.taxes.map((tax) => (
         <div key={tax.rate} className="flex justify-between">
-          <span>{t('cart.tax_line', { rate: tax.rate, base: formatCurrency(tax.taxable_amount) })}</span>
+          <span>{preview.inclusive ? t('cart.tax_line_inclusive', { rate: tax.rate }) : t('cart.tax_line', { rate: tax.rate, base: formatCurrency(tax.taxable_amount) })}</span>
           <span className="tabular-nums">{formatCurrency(tax.tax_amount)}</span>
         </div>
       ))}

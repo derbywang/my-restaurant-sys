@@ -6,6 +6,7 @@
     "total_incl_tax": "合計（税込）",
     "ordered": "ご注文済み",
     "tax_line": "{{rate}}%対象 {{base}} の消費税",
+    "tax_line_inclusive": "内消費税 {{rate}}%",
     "order_so_far": "ご注文済みの内容",
     "order_total_incl_tax": "お会計予定額（税込）",
     "title": "カート",

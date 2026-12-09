@@ -121,6 +121,9 @@ class _Import:
 		if not self.profile:
 			self.error(f"分店「{branch}」の POS Profile がありません。先にセットアップウィザードを完了してください。")
 			return False
+		# the price mode of the restaurant (URY Restaurant.price_mode): in Tax Inclusive mode the price columns hold the price the
+		# guest pays, and the rule about the tax having no fraction does not apply (docs/design/tax-inclusive-mode.md)
+		self.inclusive = frappe.db.get_value("URY Restaurant", restaurant, "price_mode") == "Tax Inclusive"
 		missing = [kind for kind in schema.KINDS if not frappe.db.exists("Item Group", kind)]
 		if missing and getattr(self, "dishes", None):
 			self.error("商品分類「" + "」「".join(missing) + "」がありません。日本の税の設定（セットアップウィザード）が終わっていません。")
@@ -231,6 +234,14 @@ class _MenuImport(_Import):
 		"""A note (never an error) for each price of these sheets whose tax has a fraction. One row of the toppings makes a
 		dish for every dish that offers it: one note for the row and the kind, with the number of those dishes. Only the
 		sheets are looked at, not the dishes the site has already."""
+		if getattr(self, "inclusive", False):
+			self.result.notes.append("このサイトは税込モードです。価格列を税込価格として取り込みます（50・10の倍数の確認はしません）。")
+			first = self.dishes[:5]
+			if first:
+				self.result.notes.append(
+					f"取り込み後の価格（先頭の{len(first)}件、税込）：" + "、".join(f"{d['name']} {d['price']}円" for d in first)
+				)
+			return
 		found = {}  # (sheet, row, kind) -> [the first such dish, how many]
 		for dish in self.dishes:
 			if uneven_price_reason(dish["price"], dish["kind"]):
@@ -396,11 +407,12 @@ class _MenuImport(_Import):
 			)
 		)
 
-	@staticmethod
-	def price_detail(dish):
+	def price_detail(self, dish):
 		"""What the plan shows for the owner to check: the tax-exclusive price and the two tax-inclusive ones, cut down like the
-		sheet's formulas (eating in 10%; taking away 8% for food, 10% for the rest)."""
+		sheet's formulas (eating in 10%; taking away 8% for food, 10% for the rest). A Tax Inclusive restaurant: the price."""
 		price = dish["price"]
+		if getattr(self, "inclusive", False):
+			return f"税込 {price}"
 		take_away = 108 if dish["kind"] == "食品" else 110
 		return f"税抜 {price}・店内 {price * 110 // 100}・持ち帰り {price * take_away // 100}"
 

@@ -13,6 +13,7 @@ from ury.setup.test_site import (
 	COMPANY,
 	FOOD_ITEM,
 	POS_PROFILE,
+	RESTAURANT,
 	TABLES,
 	URYFlowTestCase,
 	as_user,
@@ -46,7 +47,81 @@ class TestJPReceipt(URYFlowTestCase):
 		self.original_tax_id = frappe.db.get_value("Company", COMPANY, "tax_id")
 		self.addCleanup(self._set_tax_id, self.original_tax_id)
 		self._set_tax_id("T1234567890123")
+		# the restaurant is a registered invoice issuer for these tests (the default is: not registered)
+		self.restaurant_fields = ("invoice_registered", "receipt_trade_name", "receipt_business_name", "receipt_show_business_name")
+		self.addCleanup(self._restore_restaurant, frappe.db.get_value("URY Restaurant", RESTAURANT, self.restaurant_fields, as_dict=True))
+		self._restaurant(invoice_registered=1)
 		open_pos(CASHIER)
+
+	def _restaurant(self, **values):
+		for key, value in values.items():
+			frappe.db.set_value("URY Restaurant", RESTAURANT, key, value)
+		frappe.db.commit()
+		frappe.clear_document_cache("URY Restaurant", RESTAURANT)
+		frappe.clear_cache()
+
+	def _restore_restaurant(self, before):
+		self._restaurant(**before)
+
+	def _return_slip(self):
+		from ury.overrides.test_return_tax import ReturnTaxCase
+		from ury.setup.test_site import pay_order
+
+		original = pay_order(place_order(CASHIER, [(FOOD_ITEM, 1)], table=TABLES[0]))
+		return original, ReturnTaxCase("sale").submit_return(original.name)
+
+	def test_a_return_slip_is_not_a_receipt(self):
+		original, ret = self._return_slip()
+		out = text(render(ret.name))
+		self.assertIn("返品伝票", out)
+		self.assertNotIn("領収書", out)
+		self.assertIn(f"元の伝票 No. {original.name}", out)
+		self.assertIn("返品日", out)
+		self.assertIn("返金額（税込）", out)
+		self.assertIn(f"¥{abs(ret.rounded_total or ret.grand_total):,.0f}", out)
+		self.assertIn("（内）消費税等", out)
+		self.assertIn("返金方法：現金", out)
+		self.assertNotIn("¥-", out.split("返金額")[1])  # the amounts given back are not printed with a minus
+		self.assertNotIn("合計（税込）", out)
+
+	def test_the_return_slip_of_a_restaurant_not_registered_has_no_invoice_wording(self):
+		self._restaurant(invoice_registered=0)
+		_original, ret = self._return_slip()
+		out = text(render(ret.name))
+		self.assertIn("返品伝票", out)
+		self.assertNotIn("適格", out)
+		self.assertNotIn("請求書", out)
+		self.assertNotIn("登録番号", out)
+
+	def test_the_sale_itself_is_still_a_receipt(self):
+		original, _ret = self._return_slip()
+		self.assertIn("領収書", text(render(original.name)))
+
+	def test_a_restaurant_not_registered_prints_no_number_and_no_invoice_wording(self):
+		self._restaurant(invoice_registered=0)
+		order = place_order(CASHIER, [(FOOD_ITEM, 1)], table=TABLES[0])
+		out = text(render(order))
+		self.assertNotIn("登録番号", out)  # neither the number nor 「未設定」
+		self.assertNotIn("T1234567890123", out)
+		self.assertNotIn("適格", out)
+		self.assertNotIn("請求書", out)
+		self.assertIn("ご請求明細", out)
+		self.assertIn("消費税等 10% | ¥100", out)
+		self.assertIn("合計（税込） | ¥1,100", out)
+		paid = pay_order(order)
+		out = text(render(paid.name))
+		self.assertIn("領収書", out)
+		self.assertNotIn("登録番号", out)
+
+	def test_the_name_lines_follow_the_settings_of_the_restaurant(self):
+		self._restaurant(receipt_trade_name="テスト屋号", receipt_business_name="テスト事業者", receipt_show_business_name=1)
+		order = place_order(CASHIER, [(FOOD_ITEM, 1)], table=TABLES[0])
+		out = text(render(order))
+		self.assertIn("テスト屋号", out)
+		self.assertIn("テスト事業者", out)
+		self.assertIn("登録番号 T1234567890123", out)
+		self._restaurant(receipt_show_business_name=0)
+		self.assertNotIn("テスト事業者", text(render(order)))
 
 	def _set_tax_id(self, value):
 		frappe.db.set_value("Company", COMPANY, "tax_id", value)

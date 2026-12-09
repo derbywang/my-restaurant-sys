@@ -4,6 +4,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
+from ury.overrides.pos_invoice import is_inclusive
 from ury.ury.api.merged_bill import apply_pair_tax, table_label
 from ury.ury.api.pos_closing import _check_branch
 
@@ -204,13 +205,28 @@ def prices_incl_tax(items, pos_profile, order_type, customer=None, trusted_branc
 	doc = cart_document(
 		[{"item": code, "qty": 1} for code in items], pos_profile, order_type, customer, trusted_branch=trusted_branch
 	)
-	return {row.item_code: flt(row.net_rate) + tax_of(doc, row, row.net_rate) for row in doc.items}
+	return {row.item_code: price_incl_of(doc, row) for row in doc.items}
+
+
+def price_incl_of(doc, row):
+	"""The price of one of the line with the tax. With Tax Inclusive prices it is the price itself (not the net amount with
+	a tax calculated on it again, which came to a yen less: 5,000 was shown as 4,999)."""
+	if is_inclusive(doc):
+		return flt(row.rate)
+	return flt(row.net_rate) + tax_of(doc, row, row.net_rate)
+
+
+def amount_incl_of(doc, row):
+	"""The amount of the line with the tax (after a discount on the whole order, if there is one)."""
+	if is_inclusive(doc) and not (doc.get("discount_amount") or doc.get("additional_discount_percentage")):
+		return flt(row.amount)
+	return flt(row.net_amount) + tax_of(doc, row, row.net_amount)
 
 
 def totals_of(doc):
 	if doc is None:
 		return {"currency": None, "total": 0, "discount_percentage": 0, "discount_amount": 0, "net_total": 0,
-			"taxes": [], "total_taxes_and_charges": 0, "grand_total": 0, "rounded_total": 0}
+			"taxes": [], "total_taxes_and_charges": 0, "grand_total": 0, "rounded_total": 0, "inclusive": False}
 	from ury.ury.api.receipt import gross_by_rate
 
 	taxable = doc.flags.get("taxable_by_rate") or {}
@@ -222,7 +238,9 @@ def totals_of(doc):
 		by_rate = taxable.get(tax.idx) or {}
 		rate = next(iter(by_rate), tax.rate)
 		taxable_amount = sum(by_rate.values()) if by_rate else tax.net_amount
-		before = gross.get(rate, taxable_amount)
+		# with prices that include the tax, what is left after a discount is the taxable amount and its tax
+		after = taxable_amount + tax.tax_amount_after_discount_amount if is_inclusive(doc) else taxable_amount
+		before = gross.get(rate, after)
 		taxes.append(
 			{
 				"account_head": tax.account_head,
@@ -230,7 +248,7 @@ def totals_of(doc):
 				"rate": rate,
 				# a discount on the whole order, by rate: the amount before it and the discount
 				"gross_amount": before,
-				"discount_amount": max(0, before - taxable_amount) if before - taxable_amount > 0.5 else 0,
+				"discount_amount": max(0, before - after) if before - after > 0.5 else 0,
 				"taxable_amount": taxable_amount,
 				"tax_amount": tax.tax_amount_after_discount_amount,
 			}
@@ -245,4 +263,6 @@ def totals_of(doc):
 		"total_taxes_and_charges": doc.total_taxes_and_charges,
 		"grand_total": doc.grand_total,
 		"rounded_total": doc.rounded_total or doc.grand_total,
+		# prices include the tax: the screens say 内消費税 and do not show the amount without tax
+		"inclusive": is_inclusive(doc),
 	}

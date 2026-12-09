@@ -421,7 +421,7 @@ const OrderPanel = () => {
                 </div>
                 {totals.taxes.map((tax) => (
                   <div key={`${tax.account_head}-${tax.rate}`} className="flex justify-between">
-                    <span>{t('payment.tax_line', { rate: tax.rate, base: formatCurrency(tax.taxable_amount) })}</span>
+                    <span>{totals.inclusive ? t('payment.tax_line_inclusive', { rate: tax.rate }) : t('payment.tax_line', { rate: tax.rate, base: formatCurrency(tax.taxable_amount) })}</span>
                     <span>{formatCurrency(tax.tax_amount)}</span>
                   </div>
                 ))}

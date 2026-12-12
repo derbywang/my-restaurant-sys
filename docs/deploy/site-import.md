@@ -8,6 +8,31 @@
 
 **一句话**：备份 → 设置向导 → 看计划（只读）→ 你确认 → 加 `--apply` 应用 → 发初始密码 → `deploy_check` → 最后的确认项目。
 
+**在哪里执行**：服务器上一律在 backend 容器里（`dc exec backend …`，宿主机没有 `bench`）；本文的 `/home/frappe/pack/` 是**容器内**的路径。拷入、取出和清理见 `onsite-checklist.md` 第 3 节。镜像 `698ef38` 里没有下面两个脚本。
+
+**现场一键脚本（2026-12-09 加，已在临时站点上用假数据演练过）**：向导做完之后，下面的步骤 2～10 中的"备份、价格模式、数据包、割引检查、`deploy_check`"可以用一个脚本完成：
+
+    scripts/onsite_install.sh --site <站点> --pack /home/frappe/pack/shop.xlsx --ordering /home/frappe/pack/ordering.json \
+      --images /home/frappe/pack/images --public-url https://<公開ホスト名> --local-url http://ury.lan --ask-qr-secret
+
+- **不加 `--apply` 只读**：检查（站点存在、不是开发站点、不在 03:15～03:45）、现在的设置、数据包的计划。什么都不写。
+- **加 `--apply`**：备份 → 价格模式改为 Tax Inclusive（`invoice_registered` 保持 OFF，不动）→ 数据包（`ury-datapack --apply`，会问一次"この内容で取り込みますか？"，`--yes` 可省）→ **割引的两个开关必须是 OFF**（向导会把它们重新打开；加 `--turn-off-discount` 自动关掉）→ `deploy_check` 没有 FAIL。任何一步失败就停下，说是哪一步（退出码 2～9）；数据包已取り込み之后失败时，数据是写进去了的，修好原因后重新执行同一条命令即可（数据包可重复执行，结果是「変更なし」）。
+- **向导之后要处理两件事（2026-12-10 在全新站点上验证；现在只有 ① 要手工）**：① 向导把它建的管理员账号加上**全部**角色（Frappe 的 `add_all_roles_to`），其中的 `URY` 角色会让 `deploy_check` 报 FAIL（`staff in a branch` / `System Manager on accounts` / `Self Ordering Manager on accounts`）→ 把该账号的 `URY …` 角色全部去掉（**手工做，脚本不做**；步骤、注意和还原方法见 `onsite-checklist.md` 的「管理者アカウントの役割を外す」）；② System Settings 的 `allow_error_traceback` 设为 0（`error page` 一项 FAIL）——**2026-12-11 起脚本的 `--apply` 自动做**，只读时显示「allow_error_traceback を OFF にします」。退出码：0 完成；2 参数・事前检查（含 03:15～03:45）；3 读不到餐厅（向导未做）；4 计划有错；5 备份失败；6 导入未完成；7 切税込或设置 `allow_error_traceback` 失败；8 割引仍为 ON；9 最后的 `deploy_check` 有 FAIL。
+- **厨房栏为空时**用 `--kitchen-name <厨房名>`（`ury-datapack` 同样有这个参数）：只补空白格，原有值不动，计划里显示「厨房名を N 品目に補います」。不带参数而有空白时，在计划阶段停下（退出码 4），什么都不写。
+- **从备份恢复的站点**不走向导：`deploy_check` 的 `scheduler and jobs` 报 FAIL 时执行 `bench --site <站点> enable-scheduler`。
+- 价格模式在数据包**之前**改：数据包的价格列在税込模式下是税込价（税抜模式的"食品是 50 的倍数"规则不适用）。只读的计划在站点还是税抜模式时是按税抜显示的，脚本会提示。
+- 二维码密钥只能 `--ask-qr-secret` 或 `--qr-secret-file`，没有命令行的值。**改密钥、Profile 名、桌名都会让已印的二维码失效。**
+- 开发站点和测试站点（`ury.localhost`、`ury-test.localhost`）脚本直接拒绝。
+
+**桌上二维码的 PDF（`scripts/qr_pdf.py`，不需要站点；2026-12-09 加，已用假名字验证）**：从桌名列表、Profile 名、公开地址和二维码密钥直接生成 A4 的 PDF（一页 6 张），令牌和服务器的 `generate_qr_token` 完全相同（测试 `test_qr_print` 对照过）。
+
+    env/bin/python apps/ury/scripts/qr_pdf.py --profile <Profile 名> --tables T01,T02,T03 \
+      --public-url https://<公開ホスト名> --ask-qr-secret --output /home/frappe/pack/qr-tables.pdf
+
+- 桌名也可以用 `--tables-file <文件>`（一行一个）。密钥只能 `--ask-qr-secret`（输入不显示，输两次）或 `--qr-secret-file`（权限必须 600）；**没有把值写在命令行上的选项，也不会出现在输出和 PDF 里**。PDF 本身权限 600，已有的文件不覆盖（`--force` 才覆盖）。
+- 生成后命令自己确认：每张二维码的令牌用这个密钥能打开自己的桌子、换一个密钥就打不开；PDF 的页数和桌名对得上。**贴之前仍要用手机一张一张扫，看到正确的桌名。**
+- **改密钥、Profile 名、桌名，已经印好的二维码全部失效**（客人看到 Invalid ordering link），必须全部重印。命令的 `--help` 和结果里也写了这一点。
+
 ---
 
 ## 0. 要先准备好的东西

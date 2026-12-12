@@ -26,6 +26,7 @@ from ury.setup.test_site import (
 	PRICE_LIST,
 	TABLES,
 	URYFlowTestCase,
+	also_with_remove_items_on,
 	as_user,
 	close_shift,
 	open_pos,
@@ -44,6 +45,8 @@ def tax_by_account(doc):
 
 
 class ReturnTaxCase(URYFlowTestCase):
+	remove_items = 0  # as a new shop has it; the test modules run a second time with the switch on
+
 	def setUp(self):
 		super().setUp()
 		prices = frappe.get_all(
@@ -311,3 +314,6 @@ class TestASaleIsNotChanged(ReturnTaxCase):
 		again = frappe.get_doc("POS Invoice", sale.name)
 		again.calculate_taxes_and_totals()
 		self.assertEqual(tax_by_account(again), {TEN: 451})
+
+
+also_with_remove_items_on(globals())

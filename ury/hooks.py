@@ -261,6 +261,8 @@ override_whitelisted_methods = {
 	"erpnext.setup.demo.clear_demo_data": "ury.setup.demo.clear_demo_data",
 	# the desk's POS Closing Entry form lists the invoices with this method
 	"erpnext.accounts.doctype.pos_closing_entry.pos_closing_entry.get_pos_invoices": "ury.ury.api.pos_closing.get_pos_invoices",
+	# a bill returned already is refused when the return is asked for, not only when it is saved
+	"erpnext.accounts.doctype.pos_invoice.pos_invoice.make_sales_return": "ury.ury.hooks.ury_pos_invoice_return.make_sales_return",
 }
 #
 # each overriding function accepts a `data` argument;

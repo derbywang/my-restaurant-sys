@@ -56,6 +56,18 @@ def refuse(message):
 	frappe.throw(message, title=_("Return"))
 
 
+@frappe.whitelist()
+def make_sales_return(source_name: str, target_doc: str | None = None):
+	"""ERPNext's "Create > Return / Credit Note" of a POS Invoice (override_whitelisted_methods), refused right away for a
+	bill that was returned already. Without this the Desk opens a return of nothing (every quantity 0), and an error about
+	a document that "is not found", instead of the reason."""
+	from erpnext.accounts.doctype.pos_invoice.pos_invoice import make_sales_return as erpnext_make_sales_return
+
+	new = erpnext_make_sales_return(source_name, target_doc)  # checks the permission on the original first
+	check_only_return(new, frappe._dict(name=source_name))
+	return new
+
+
 def original_of(doc):
 	"""The submitted sale this return gives back."""
 	against = doc.get("return_against")

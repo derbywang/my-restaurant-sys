@@ -591,8 +591,32 @@ class URYFlowTestCase(URYTestCase):
 
     Those flows commit (URY's hooks call frappe.db.commit()), so nothing is rolled
     back: the transactions of earlier tests are deleted before every test.
+
+    `remove_items`: the POS Profile switch of that name ("may the cashier take dishes back") the tests of the class run
+    with; None leaves it as the site has it. See `also_with_remove_items_on`.
     """
+
+    remove_items = None
 
     def setUp(self):
         super().setUp()
         reset_transactions()
+        if self.remove_items is not None:
+            self.addCleanup(_set_remove_items, frappe.db.get_value("POS Profile", POS_PROFILE, "remove_items"))
+            _set_remove_items(self.remove_items)
+
+
+def _set_remove_items(value):
+    frappe.db.set_value("POS Profile", POS_PROFILE, "remove_items", value)
+    frappe.db.commit()
+    frappe.clear_document_cache("POS Profile", POS_PROFILE)
+    frappe.clear_cache(doctype="POS Profile")
+
+
+def also_with_remove_items_on(namespace):
+    """Run the flow tests of a test module a second time with the switch `remove_items` on. Call it at the END of the
+    module with `globals()`; the classes themselves set `remove_items = 0`."""
+    for name, cls in list(namespace.items()):
+        if name.startswith("Test") and isinstance(cls, type) and issubclass(cls, URYFlowTestCase) and cls.__module__ == namespace["__name__"]:
+            twin = f"{name}RemoveItemsOn"
+            namespace[twin] = type(twin, (cls,), {"remove_items": 1, "__module__": cls.__module__})

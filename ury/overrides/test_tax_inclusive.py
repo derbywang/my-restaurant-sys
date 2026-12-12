@@ -21,6 +21,7 @@ from ury.setup.test_site import (
 	RESTAURANT,
 	TABLES,
 	URYFlowTestCase,
+	also_with_remove_items_on,
 	URYTestCase,
 	open_pos,
 	pay_order,
@@ -155,6 +156,8 @@ class TestCalculation(URYTestCase):
 
 class TestInTheShop(URYFlowTestCase):
 	"""The setting of the restaurant and the flows that write data (trial site first)."""
+
+	remove_items = 0
 
 	def setUp(self):
 		super().setUp()
@@ -312,3 +315,6 @@ class TestInTheShop(URYFlowTestCase):
 		place_order(CASHIER, [(FOOD_ITEM, 1)], table=TABLES[0], customer=CUSTOMER)
 		doc = frappe.get_doc("URY Restaurant", RESTAURANT)
 		doc.save(ignore_permissions=True)
+
+
+also_with_remove_items_on(globals())

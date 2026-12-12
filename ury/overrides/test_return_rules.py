@@ -4,12 +4,27 @@ that one original.
 These tests write data (orders, payments, returns, a closing): run them on a trial site first (scripts/trial_run.sh).
 """
 
+import json
 import unittest
 
 import frappe
 
 from ury.overrides.test_return_tax import EIGHT, PRICE, TEN, ReturnTaxCase, tax_by_account
-from ury.setup.test_site import ALCOHOL_ITEM, CASHIER, CUSTOMER, FOOD_ITEM, POS_PROFILE, TABLES, as_user, pay_order, place_order
+from ury.setup.test_site import (
+	ALCOHOL_ITEM,
+	CASHIER,
+	CUSTOMER,
+	FOOD_ITEM,
+	POS_PROFILE,
+	TABLES,
+	also_with_remove_items_on,
+	as_user,
+	open_pos,
+	pay_order,
+	place_order,
+	print_bill,
+	reset_transactions,
+)
 from ury.ury.hooks import ury_pos_invoice_return as rules
 
 ONCE = "only once"
@@ -200,6 +215,105 @@ class TestADiscountedBill(ReturnRuleCase):
 		self.assert_refused(self.changed(original, lambda ret: setattr(ret, "additional_discount_percentage", 5)), DISCOUNT)
 
 
+def desk_new_return(original):
+	"""What the Desk button "Create > Return" asks the server for (an overridden method is resolved here)."""
+	from frappe.model.mapper import make_mapped_doc
+
+	return make_mapped_doc("erpnext.accounts.doctype.pos_invoice.pos_invoice.make_sales_return", original)
+
+
+def desk_save(doc, action="Save"):
+	"""What the buttons Save / Submit of a Desk form send to the server."""
+	from frappe.desk.form.save import savedocs
+
+	frappe.local.response = frappe._dict(docs=[])
+	savedocs(json.dumps(doc, default=str), action)
+	frappe.db.commit()
+	return frappe.get_doc("POS Invoice", frappe.local.response.docs[0].name)
+
+
+class TestAPrintedBill(ReturnRuleCase):
+	"""Every bill of a table is printed before it is paid, and the return copies `invoice_printed`. The check "a printed
+	bill keeps its dishes" looked the return up in the database before it was there ("not found"), whenever the switch
+	`remove_items` was off."""
+
+	def test_the_desk_saves_shortens_and_submits_the_return(self):
+		original = self.sale([(FOOD_ITEM, 2), (ALCOHOL_ITEM, 1)])
+		self.assertEqual(original.invoice_printed, 1)
+		new = desk_new_return(original.name).as_dict()
+		new.update(name="new-pos-invoice-test", __islocal=1, __unsaved=1)
+
+		draft = desk_save(new)
+		self.assertEqual((draft.docstatus, draft.invoice_printed, len(draft.items)), (0, 1, 2))
+		self.assertEqual(draft.grand_total, -original.grand_total)
+
+		changed = draft.as_dict()
+		changed["items"] = [row for row in changed["items"] if row["item_code"] == FOOD_ITEM]
+		# the Desk form moves the refund to the new total itself (ERPNext's set_total_amount_to_default_mop, in the
+		# browser; the server does not do it for a POS Invoice)
+		shorter = desk_save(self.refund(frappe.get_doc(changed)).as_dict())
+		self.assertEqual([row.item_code for row in shorter.items], [FOOD_ITEM])
+		self.assertEqual(shorter.paid_amount, shorter.grand_total)
+
+		done = desk_save(shorter.as_dict(), "Submit")
+		self.assertEqual(done.docstatus, 1)
+
+	def test_a_printed_sale_keeps_its_dishes_as_before(self):
+		"""Not a return: with the switch off nobody takes a dish off a printed bill; with it on the cashier does."""
+		for label, change in (
+			("fewer of a dish", lambda doc: setattr(doc.items[0], "qty", 1)),
+			("a dish removed", lambda doc: doc.set("items", [doc.items[0]])),
+		):
+			with self.subTest(label):
+				reset_transactions()
+				open_pos(CASHIER)
+				order = place_order(CASHIER, [(FOOD_ITEM, 2), (ALCOHOL_ITEM, 1)], table=TABLES[0], customer=CUSTOMER)
+				print_bill(order)
+				with as_user(CASHIER):
+					doc = frappe.get_doc("POS Invoice", order)
+					change(doc)
+					if self.remove_items:
+						doc.save()
+					else:
+						with self.assertRaises(frappe.ValidationError) as caught:
+							doc.save()
+						self.assertIn("Cannot modify items after invoice is printed", str(caught.exception))
+				frappe.db.rollback()
+
+
+class TestASecondReturnFromTheDesk(ReturnRuleCase):
+	def assert_no_second_return(self, original, first):
+		for language, words in (("en", "returned already"), ("ja", "すでに返品されています")):
+			with self.subTest(language=language):
+				before, frappe.local.lang = frappe.local.lang, language
+				try:
+					with self.assertRaises(frappe.ValidationError) as caught:
+						desk_new_return(original.name)
+				finally:
+					frappe.local.lang = before
+				message = str(caught.exception)
+				self.assertIn(words, message)
+				self.assertIn(original.name, message)
+				self.assertIn(first.name, message)
+
+	def test_it_is_refused_when_it_is_asked_for_after_a_part_or_the_whole(self):
+		for label, quantities in (("a part", {FOOD_ITEM: 1}), ("the whole", None)):
+			with self.subTest(label):
+				reset_transactions()
+				open_pos(CASHIER)
+				original = self.sale([(FOOD_ITEM, 2)])
+				self.assertEqual(desk_new_return(original.name).return_against, original.name)
+				first = self.submit_return(original.name, quantities)
+				self.assert_no_second_return(original, first)
+
+	def test_a_cancelled_return_can_be_made_again(self):
+		original = self.sale([(FOOD_ITEM, 1)])
+		wrong = self.submit_return(original.name)
+		wrong.cancel()
+		frappe.db.commit()
+		self.assertEqual(desk_new_return(original.name).return_against, original.name)
+
+
 def invoice(rows, **fields):
 	fields.setdefault("additional_discount_percentage", 0)
 	fields.setdefault("discount_amount", 0)
@@ -246,3 +360,6 @@ class TestTheCheckOfTheRows(unittest.TestCase):
 		):
 			with self.subTest(label), self.assertRaises(frappe.ValidationError):
 				self.check(*rows)
+
+
+also_with_remove_items_on(globals())

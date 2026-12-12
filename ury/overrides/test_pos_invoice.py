@@ -14,6 +14,7 @@ from ury.setup.test_site import (
 	RESTAURANT,
 	TABLES,
 	URYFlowTestCase,
+	also_with_remove_items_on,
 	URYTestCase,
 	close_shift,
 	open_pos,
@@ -197,6 +198,8 @@ class TestTaxRounding(URYTestCase):
 class TestTaxesAddUpAfterClosing(URYFlowTestCase):
 	"""J7: the Sales Invoices made by the closing have the tax of every rate of the POS invoices."""
 
+	remove_items = 0
+
 	def test_tail_amounts_agree_between_pos_invoices_and_sales_invoices(self):
 		prices = frappe.get_all("Item Price", filters={"price_list": PRICE_LIST, "item_code": FOOD_ITEM}, fields=["name", "price_list_rate"])
 		self.addCleanup(self._restore, prices)
@@ -269,3 +272,6 @@ class TestTaxesAddUpAfterClosing(URYFlowTestCase):
 			frappe.db.set_value("Item Price", price.name, "price_list_rate", price.price_list_rate)
 		frappe.db.commit()
 		frappe.clear_cache()
+
+
+also_with_remove_items_on(globals())

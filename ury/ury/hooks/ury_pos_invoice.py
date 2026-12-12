@@ -88,8 +88,9 @@ def validate_invoice(doc, method):
         doc.waiter = doc.modified_by
     if getattr(frappe.flags, "ury_bill_split", False):
         return
-    # a bill that is printed may only be changed by someone who may take dishes back
-    if doc.invoice_printed == 1 and doc.pos_profile and not can_reduce_sent_items(doc.pos_profile):
+    # a bill that is printed may only be changed by someone who may take dishes back. Not a return: it takes dishes back
+    # by nature, has its own rules (ury_pos_invoice_return) and is not in the database when it is first saved
+    if not doc.get("is_return") and doc.invoice_printed == 1 and doc.pos_profile and not can_reduce_sent_items(doc.pos_profile):
         # Get the original items from db
         original_doc = frappe.get_doc("POS Invoice", doc.name)
         

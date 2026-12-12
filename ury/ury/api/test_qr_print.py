@@ -130,3 +130,15 @@ class TestPublicUrlField(SelfOrderingCase):
 		for value in ("https://order.example.jp/shop", "ftp://order.example.jp", "order.example.jp"):
 			with self.assertRaises(frappe.ValidationError):
 				self._save(value)
+
+	def test_the_qr_pdf_command_makes_the_tokens_of_the_server_and_they_open_the_tables(self):
+		# scripts/qr_pdf.py works away from the site with the secret typed in: its tokens must be the server's
+		from ury.printing import qr_pdf
+		from ury.ury.api.self_ordering import _get_profile_secret, generate_qr_token
+
+		secret = _get_profile_secret(PROFILE)
+		for table in TABLES:
+			self.assertEqual(qr_pdf.build_token(PROFILE, table, secret), generate_qr_token(PROFILE, table))
+		for code in qr_pdf.codes_for(PROFILE, TABLES, PUBLIC_URL, secret):
+			token = parse_qs(urlparse(code["url"]).query)[QR_TOKEN_PARAM][0]
+			self.assertEqual(_verify_qr_token(token)[1:], (code["table"], "QR Table"))

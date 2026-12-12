@@ -76,14 +76,14 @@ class PackPlan:
 # ---------------------------------------------------------------------------------------------------- the files
 
 
-def load(pack_path, ordering_path=None):
+def load(pack_path, ordering_path=None, kitchen_name=None, notes=None):
 	"""(data, ordering_data, errors): the Excel file read, and the file of the devices when there is one."""
 	errors = []
 	data = ordering_data = None
 	if not os.path.isfile(pack_path):
 		return None, None, [f"Excel ファイル「{pack_path}」がありません。"]
 	try:
-		data, errors = read_pack(pack_path)
+		data, errors = read_pack(pack_path, kitchen_name=kitchen_name, notes=notes)
 	except Exception as error:  # a file that is not an Excel file at all
 		return None, None, [f"Excel ファイル「{pack_path}」を読めません（{error}）。"]
 	if ordering_path:
@@ -228,14 +228,15 @@ def format_plan(plan):
 def run_command(
 	pack_path, ordering_path=None, images=None, apply=False, yes=False, password_file=None, public_url=None, local_url=None,
 	qr_secret_file=None, ask_qr_secret=False, new_qr_secret=False, echo=print, confirm=None, prompt_secret=None,
-	deploy_check=None, backup=take_backup,
+	deploy_check=None, backup=take_backup, kitchen_name=None,
 ):
 	"""What `bench --site <site> ury-datapack` does; returns the exit code (0 only when everything went well).
 
 	Without `apply` it only reads and shows the plan. With it: the plan is shown, the owner confirms (`yes` skips the question),
 	the backup is taken, the steps are written, the database is committed ONCE, and `deploy_check` runs. A failure on the way
 	rolls everything back (the password file is made last, so none is left)."""
-	data, ordering_data, errors = load(pack_path, ordering_path)
+	notes = []  # what the reading filled in (the kitchen name)
+	data, ordering_data, errors = load(pack_path, ordering_path, kitchen_name=kitchen_name, notes=notes)
 	if errors:
 		_say(echo, "✗ " + "\n✗ ".join(errors))
 		return 1
@@ -251,6 +252,7 @@ def run_command(
 		return 1
 	options = dict(folder=images, public_url=public_url, local_url=local_url, qr_secret=qr_secret, new_qr_secret=new_qr_secret)
 	plan = plan_pack(data, ordering_data, **options)
+	plan.notes[:0] = notes
 	_say(echo, format_plan(plan))
 	if plan.all_errors:
 		_say(echo, "\nエラーがあるので、何も書き込みません。直してからもう一度実行してください。")

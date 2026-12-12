@@ -278,7 +278,7 @@ class TestCommand(RolledBack):
 			patcher.start()
 			self.addCleanup(patcher.stop)
 		self.reads = lambda path: (whole(), None, [])
-		patcher = patch.object(shell, "load", lambda path, ordering_path=None: self.reads(path))
+		patcher = patch.object(shell, "load", lambda path, ordering_path=None, **_kitchen: self.reads(path))
 		patcher.start()
 		self.addCleanup(patcher.stop)
 
@@ -377,6 +377,34 @@ class TestCommand(RolledBack):
 	def test_a_bad_secret_file_is_a_failure_code_with_the_reason(self):
 		self.assertEqual(self.run_it(qr_secret_file="/nonexistent/secret.txt", ordering_path="x.json"), 1)
 		self.assertIn("/nonexistent/secret.txt", "\n".join(self.out))
+
+
+class TestCommandWithoutTheKitchenName(RolledBack):
+	"""A real file whose 厨房 cell is empty: `--apply` without `--kitchen-name` stops before the backup and any write."""
+
+	def test_apply_stops_with_one_line_and_writes_nothing(self):
+		from openpyxl import load_workbook
+
+		from ury.setup.datapack import schema
+		from ury.setup.datapack.template import build_template
+
+		path = os.path.join(tempfile.mkdtemp(), "pack.xlsx")
+		build_template(path)
+		book = load_workbook(path)
+		menu = schema.sheet("menu")
+		for key, value in {"name": TUNA, "course": "DP握り", "kind": "食品", "price": 1000}.items():
+			book[menu.title].cell(5, menu.columns.index(menu.column(key)) + 1).value = value
+		book[schema.sheet("courses").title].cell(5, 1).value = "DP握り"
+		book.save(path)
+
+		out, backups = [], []
+		code = shell.run_command(path, apply=True, yes=True, echo=out.append, backup=lambda: backups.append(1) or [])
+		self.assertEqual(code, 1)
+		reasons = [line for line in "\n".join(out).splitlines() if "厨房" in line]
+		self.assertEqual(len(reasons), 1, out)
+		self.assertIn("--kitchen-name", reasons[0])
+		self.assertEqual(backups, [])
+		self.assertFalse(frappe.db.exists("Item", TUNA))
 
 
 class TestExportFile(RolledBack):

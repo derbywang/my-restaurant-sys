@@ -1,6 +1,7 @@
 """Reads a filled standard import file (see `schema`) into rows by column key.
 
     data, errors = read_pack(path)
+    data, errors = read_pack(path, kitchen_name="厨房", notes=notes)   # the empty 「厨房」 cells of the menu get this name
 
 `data[sheet key]` is a list of `Row(number, values)` (number = the row in the Excel file); `errors` are sentences for
 the person who filled the file (sheet, row, what is wrong), all of them at once. The reader checks the file itself:
@@ -29,7 +30,10 @@ class Row:
 	values: dict
 
 
-def read_pack(path):
+def read_pack(path, kitchen_name=None, notes=None):
+	"""`kitchen_name` fills the empty 「厨房」 cells of the menu sheet (a cell that has a value is never changed) and adds
+	that kitchen when the kitchen sheet does not name it; how many were filled is appended to `notes`. Without it the
+	empty cells are ONE error with their number, not one error for each dish."""
 	book = load_workbook(path)
 	data = {sheet.key: [] for sheet in schema.SHEETS}
 	errors = []
@@ -41,9 +45,31 @@ def read_pack(path):
 		if not _headers_ok(ws, sheet, errors):
 			continue
 		data[sheet.key] = _rows(ws, sheet, errors)
+	_empty_kitchens(data, errors, (kitchen_name or "").strip(), notes)
 	_check_names(data, errors)
 	_check_options(data, errors)
 	return data, errors
+
+
+def _empty_kitchens(data, errors, name, notes):
+	menu = schema.sheet("menu")
+	column = menu.column("kitchen")
+	empty = [row for row in data["menu"] if not row.values.get("kitchen")]
+	if name:
+		for row in empty:
+			row.values["kitchen"] = name
+		if empty and name not in {r.values.get("name") for r in data["kitchens"]}:
+			data["kitchens"].append(Row(0, {"name": name, "note": None}))
+		if notes is not None:
+			notes.append(f"厨房名を {len(empty)} 品目に補います（「{name}」。厨房を記入してある品目は変えません）。")
+	if not empty:
+		return
+	one_each = {f"{_where(menu, row.number, column)}が空です（必須の項目です）。" for row in empty}
+	errors[:] = [e for e in errors if e not in one_each]
+	if not name:
+		errors.append(
+			f"シート「{menu.title}」の「厨房」が空の品目が {len(empty)} 件あります。--kitchen-name <厨房名> を付けるか、Excel の「厨房」を記入してください。"
+		)
 
 
 def _headers_ok(ws, sheet, errors):

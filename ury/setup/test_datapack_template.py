@@ -331,6 +331,54 @@ class TestTheChecksOfTheReader(WithTemplate):
 		self.assertEqual(data["customers"][0].values["phone"], "9012345678")
 
 
+class TestTheKitchenName(WithTemplate):
+	"""The shop's kitchen names are decided on site: `kitchen_name` fills the empty cells of the menu sheet."""
+
+	menu_row = TestTheChecksOfTheReader.menu_row
+	pack = TestTheChecksOfTheReader.pack
+
+	def three_dishes(self):
+		return self.pack([
+			self.menu_row(name="まぐろ", kitchen=None),
+			self.menu_row(name="いか", kitchen="厨房"),
+			self.menu_row(name="たこ", kitchen=None),
+		])
+
+	def test_only_the_empty_cells_are_filled_and_the_others_keep_their_kitchen(self):
+		notes = []
+		data, errors = reader.read_pack(self.three_dishes(), kitchen_name="ダミー厨房", notes=notes)
+		self.assertEqual(errors, [])
+		self.assertEqual([r.values["kitchen"] for r in data["menu"]], ["ダミー厨房", "厨房", "ダミー厨房"])
+		self.assertEqual([r.values["name"] for r in data["kitchens"]], ["厨房", "ダミー厨房"])
+		self.assertEqual(len(notes), 1)
+		self.assertIn("厨房名を 2 品目に補います", notes[0])
+
+	def test_a_kitchen_the_sheet_already_names_is_not_added_twice(self):
+		data, errors = reader.read_pack(self.three_dishes(), kitchen_name=" 厨房 ")
+		self.assertEqual(errors, [])
+		self.assertEqual([r.values["name"] for r in data["kitchens"]], ["厨房"])
+
+	def test_nothing_is_added_when_no_cell_is_empty(self):
+		notes = []
+		data, errors = reader.read_pack(self.pack([self.menu_row()]), kitchen_name="ダミー厨房", notes=notes)
+		self.assertEqual(errors, [])
+		self.assertEqual(data["menu"][0].values["kitchen"], "厨房")
+		self.assertEqual([r.values["name"] for r in data["kitchens"]], ["厨房"])
+		self.assertIn("厨房名を 0 品目に補います", notes[0])
+
+	def test_without_the_name_the_empty_cells_are_one_error_with_their_number(self):
+		for name in (None, "  "):
+			_data, errors = reader.read_pack(self.three_dishes(), kitchen_name=name)
+			self.assertEqual(len(errors), 1, errors)
+			self.assertIn("空の品目が 2 件", errors[0])
+			self.assertIn("--kitchen-name", errors[0])
+
+	def test_the_other_errors_are_still_reported(self):
+		_data, errors = reader.read_pack(self.pack([self.menu_row(kitchen=None, price=None)]), kitchen_name="ダミー厨房")
+		self.assertEqual(len(errors), 1, errors)
+		self.assertIn("価格", errors[0])
+
+
 class TestVariantsAndToppings(WithTemplate):
 	def variant_row(self, **values):
 		sheet = schema.sheet("variants")

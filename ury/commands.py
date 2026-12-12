@@ -14,11 +14,12 @@ from frappe.commands import get_site, pass_context
 @click.option("--qr-secret-file", type=click.Path(dir_okay=False), help="二次元コードの秘密鍵を書いたファイル（chmod 600）")
 @click.option("--ask-qr-secret", is_flag=True, help="二次元コードの秘密鍵を画面で入力する（表示されません）")
 @click.option("--new-qr-secret", is_flag=True, help="秘密鍵を指定せず、サイトで新しく作る（リハーサルで印刷した二次元コードは読めなくなります）")
+@click.option("--kitchen-name", help="「厨房」が空の品目に補う厨房名（記入してある品目は変えません）")
 @click.option("--password-file", type=click.Path(dir_okay=False), help="初期パスワードの書き出し先（既定：サイトの private フォルダ）")
 @click.option("--apply", "apply_", is_flag=True, help="書き込む（付けなければ確認だけで、何も書きません）")
 @click.option("--yes", is_flag=True, help="確認の質問を省く")
 @pass_context
-def datapack(context, pack, ordering_path, images, public_url, local_url, qr_secret_file, ask_qr_secret, new_qr_secret, password_file, apply_, yes):
+def datapack(context, pack, ordering_path, images, public_url, local_url, qr_secret_file, ask_qr_secret, new_qr_secret, kitchen_name, password_file, apply_, yes):
 	"""Excel の記入表（と書き出したファイル）を読んで、何が作られるかを見せ、確認のあとで取り込む。"""
 	from ury.setup.datapack import shell
 
@@ -28,7 +29,7 @@ def datapack(context, pack, ordering_path, images, public_url, local_url, qr_sec
 	try:
 		code = shell.run_command(
 			pack, ordering_path, images, apply_, yes, password_file, public_url, local_url, qr_secret_file, ask_qr_secret, new_qr_secret,
-			echo=click.echo,
+			echo=click.echo, kitchen_name=kitchen_name,
 		)
 	finally:
 		frappe.destroy()

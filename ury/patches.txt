@@ -30,3 +30,4 @@ ury.patches.v3_0.rename_accounts_for_tax_advisor
 ury.patches.v3_0.rewrite_tax_account_names_in_bills
 ury.patches.v3_0.add_kitchen_role
 ury.patches.v3_0.add_ordering_languages
+ury.patches.v3_0.add_workspace_shortcuts

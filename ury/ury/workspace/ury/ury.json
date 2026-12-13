@@ -1,6 +1,6 @@
 {
  "charts": [],
- "content": "[{\"id\":\"3XhkKI6EJA\",\"type\":\"card\",\"data\":{\"card_name\":\"URY Setup\",\"col\":3}},{\"id\":\"YXLBzy46Bq\",\"type\":\"custom_block\",\"data\":{\"custom_block_name\":\"URY POS\",\"col\":2}}]",
+ "content": "[{\"id\":\"3XhkKI6EJA\",\"type\":\"card\",\"data\":{\"card_name\":\"URY Setup\",\"col\":3}},{\"id\":\"YXLBzy46Bq\",\"type\":\"custom_block\",\"data\":{\"custom_block_name\":\"URY POS\",\"col\":2}},{\"id\":\"ury_pos_invoice\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"POS Invoice\",\"col\":3}},{\"id\":\"ury_pos_opening_entry\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"POS Opening Entry\",\"col\":3}},{\"id\":\"ury_pos_closing_entry\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"POS Closing Entry\",\"col\":3}},{\"id\":\"ury_ury_self_ordering_profile\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"URY Self Ordering Profile\",\"col\":3}},{\"id\":\"ury_ury_ordering_device\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"URY Ordering Device\",\"col\":3}},{\"id\":\"ury_ury_ordering_session\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"URY Ordering Session\",\"col\":3}}]",
  "creation": "2023-11-30 12:04:38.330350",
  "custom_blocks": [
   {
@@ -128,6 +128,49 @@
   }
  ],
  "sequence_id": 31.0,
- "shortcuts": [],
+ "shortcuts": [
+  {
+   "color": "Grey",
+   "doc_view": "",
+   "label": "POS Invoice",
+   "link_to": "POS Invoice",
+   "type": "DocType"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "",
+   "label": "POS Opening Entry",
+   "link_to": "POS Opening Entry",
+   "type": "DocType"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "",
+   "label": "POS Closing Entry",
+   "link_to": "POS Closing Entry",
+   "type": "DocType"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "",
+   "label": "URY Self Ordering Profile",
+   "link_to": "URY Self Ordering Profile",
+   "type": "DocType"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "",
+   "label": "URY Ordering Device",
+   "link_to": "URY Ordering Device",
+   "type": "DocType"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "",
+   "label": "URY Ordering Session",
+   "link_to": "URY Ordering Session",
+   "type": "DocType"
+  }
+ ],
  "title": "URY"
 }

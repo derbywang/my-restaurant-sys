@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { canClearOrder, canDecrease, canRemoveLine, noteIsLocked, noteLockedMessageKey, wouldEmptyASentOrder } from './sent-items';
+import { canClearOrder, canDecrease, canRemoveLine, noteIsLocked, noteLockedMessageKey, wouldEmptyASentOrder, mayTakeBackLine } from './sent-items';
 
 const NEW_LINE = { quantity: 2 };
 const SENT_LINE = { quantity: 2, sentQuantity: 2 };
@@ -89,5 +89,21 @@ describe('wouldEmptyASentOrder', () => {
 
   it('an empty cart is not an order that is with the kitchen', () => {
     expect(wouldEmptyASentOrder([])).toBe(false);
+  });
+});
+
+describe('mayTakeBackLine', () => {
+  it('lets the one who settles the bill lower the service charge line, and nothing else', () => {
+    expect(mayTakeBackLine('SVC', false, 'SVC', true)).toBe(true);
+    expect(mayTakeBackLine('DISH', false, 'SVC', true)).toBe(false);
+  });
+
+  it('gives a waiter nothing more, and nothing without a service charge item', () => {
+    expect(mayTakeBackLine('SVC', false, 'SVC', false)).toBe(false);
+    expect(mayTakeBackLine('SVC', false, null, true)).toBe(false);
+  });
+
+  it('keeps the permission to take dishes back as it was', () => {
+    expect(mayTakeBackLine('DISH', true, 'SVC', false)).toBe(true);
   });
 });

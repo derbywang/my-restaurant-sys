@@ -738,6 +738,7 @@ class TestSyncOrderHardening(FrappeTestCase):
             )
         self.assertIn("outside your assigned room", str(context.exception))
 
+    @patch("ury.ury.doctype.ury_order.ury_order.correctable_service_item", new=MagicMock(return_value=None))
     @patch("ury.ury.doctype.ury_order.ury_order._reconcile_invoice_merged_tables")
     @patch("ury.ury.doctype.ury_order.ury_order.get_order_invoice")
     @patch("ury.ury.doctype.ury_order.ury_order.frappe.has_permission")

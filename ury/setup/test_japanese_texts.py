@@ -15,6 +15,8 @@ FIELDS = (
 	"invoice_registered", "receipt_trade_name", "receipt_business_name", "receipt_registration_number",
 	"receipt_address", "receipt_phone", "receipt_show_trade_name", "receipt_show_business_name",
 	"receipt_show_address", "receipt_show_phone",
+	# the bill before payment (URY JP Bill)
+	"service_charge_item", "bill_print_format", "bill_logo",
 )
 
 
@@ -39,6 +41,7 @@ class TestTheJapaneseTexts(URYTestCase):
 		for fieldname in FIELDS:
 			field = meta.get_field(fieldname)
 			texts += [field.label, field.description]
-			if field.fieldtype == "Select":
+			# the choices of the bill format are names of print formats: they are not translated
+			if field.fieldtype == "Select" and fieldname != "bill_print_format":
 				texts += (field.options or "").split("\n")
 		self.assertEqual([text for text in texts if text and text not in translations], [])

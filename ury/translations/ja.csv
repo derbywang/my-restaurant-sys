@@ -16,3 +16,31 @@ The discount must be that of the original invoice.,値引きは元の伝票と�
 An invoice with a discount given as an amount can only be returned as a whole.,金額で値引きした伝票は、全部の返品だけができます。
 The amount of the return is more than that of the original invoice.,返品の金額が元の伝票を超えています。
 The tax of the return is more than that of the original invoice.,返品の税額が元の伝票を超えています。
+The price mode cannot be changed while {0} order(s) are not paid. Pay or cancel them first.,未払いの注文が {0} 件あるため、価格モードは変更できません。先に支払うか、取り消してください。
+Price Mode,価格モード
+Tax Exclusive,税抜
+Tax Inclusive,税込
+"Tax Inclusive: the menu prices are the prices the guest pays (tax included); the tax of each rate is worked out from the total, cut once per bill. Tax Exclusive: the menu prices are before tax.",税込：メニューの価格はお客様が支払う金額（税込）です。消費税は税率ごとの合計から計算し、伝票ごとに1回だけ端数処理します。税抜：メニューの価格は税抜です。
+Service Charge (reserved),サービス料（予約項目）
+Service Charge Enabled,サービス料を有効にする
+Reserved. Nothing calculates the service charge automatically yet; it is entered as an item.,予約項目です。サービス料の自動計算はまだありません。商品として入力してください。
+Service Charge Rate,サービス料率
+Service Charge Rounding,サービス料の端数処理
+Round Down,切り捨て
+Round Half Up,四捨五入
+Service Charge Is Taxable,サービス料に課税する
+Receipt and Invoice Registration,レシートとインボイス登録
+Registered Invoice Issuer,適格請求書発行事業者（インボイス登録済み）
+Off (default): the receipt prints no registration number and is a plain receipt (領収書 / ご請求明細). On: it prints the registration number.,オフ（初期値）：レシートに登録番号を印字せず、通常の領収書／ご請求明細になります。オン：登録番号を印字します。
+Trade Name (屋号),屋号
+Business Name (事業者名),事業者名
+Registration Number,登録番号
+T and 13 digits. Empty: the number of the Company is used.,T と13桁の数字。空欄の場合は会社の番号を使います。
+Address on the Receipt,レシートに印字する住所
+Empty: the address of the Company.,空欄の場合は会社の住所を使います。
+Phone on the Receipt,レシートに印字する電話番号
+Empty: the phone of the Company.,空欄の場合は会社の電話番号を使います。
+Print the Trade Name,屋号を印字する
+Print the Business Name,事業者名を印字する
+Print the Address,住所を印字する
+Print the Phone,電話番号を印字する

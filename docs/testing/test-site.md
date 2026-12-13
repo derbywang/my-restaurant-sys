@@ -135,3 +135,9 @@ apps/ury/scripts/trial_run.sh ury.setup.test_x ury.ury.api.test_y
 - 备份是测试站点**最新备份**的状态；测试站点之后改过的数据副本里没有，这对“检查有没有改动”没有影响。
 - 临时站点用的是同一个数据库服务器，名字不同的库；网络测试（8000 / 9000）也可以用，开发服务器按 Host 头区分站点。
 - 对比的内容和防护一样（见 `ury/setup/test_guard.py` 的 `CONFIG_DOCTYPES`）；新增了需要监控的表时在那里加。
+
+## 改了「URY JP Bill」模板后的第一次运行
+
+- 原因：测试站点上还是旧模板时，`test_bill` 的 `setUp`（`refresh_bill_format`）在测试中把它改写，站点前后对比在 `tearDownClass` 报错（测试本身通过；2026-12-13）。
+- 处理：运行测试前先执行 `bench --site ury-test.localhost execute ury.setup.bill_format.refresh_bill_format`（会写站点，先确认）。
+- 若改测试：要让它在记录“改动前状态”之前先更新模板（未做）。

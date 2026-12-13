@@ -122,7 +122,7 @@ ury_demo_transaction_doctypes = [
 # ----------
 
 # add methods and filters to jinja environment
-jinja = {"methods": ["ury.ury.api.receipt.jp_receipt_data"]}
+jinja = {"methods": ["ury.ury.api.receipt.jp_receipt_data", "ury.ury.api.bill.jp_bill_data"]}
 # jinja = {
 # 	"methods": "ury.utils.jinja_methods",
 # 	"filters": "ury.utils.jinja_filters"
@@ -133,7 +133,7 @@ jinja = {"methods": ["ury.ury.api.receipt.jp_receipt_data"]}
 
 # before_install = "ury.install.before_install"
 after_install = "ury.install.after_install"
-after_migrate = ["ury.setup.jp_tax.refresh_receipt_format"]
+after_migrate = ["ury.setup.jp_tax.refresh_receipt_format", "ury.setup.bill_format.refresh_bill_format"]
 
 # Uninstallation
 # ------------

@@ -18,6 +18,7 @@ SETUP_ERROR = "URY Setup Error"
 # (what it does, "module:function"); the order matters: the roles are in place before their permissions
 STEPS = (
     ("custom fields of the standard doctypes", "ury.install:create_custom_fields_step"),
+    ("bill print format", "ury.setup.bill_format:refresh_bill_format"),
     ("URY roles for Administrator", "ury.setup_customizations:add_roles_to_administrator"),
     ("role permissions", "ury.role_permissions:setup_role_permissions"),
     ("staff language settings", "ury.patches.v2_0.staff_language_settings:apply_staff_language_settings"),
@@ -31,9 +32,10 @@ STEPS = (
 def create_custom_fields_step():
     from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
-    from ury.setup_customizations import get_custom_fields
+    from ury.setup_customizations import get_bill_custom_fields, get_custom_fields
 
     create_custom_fields(get_custom_fields())
+    create_custom_fields(get_bill_custom_fields())
 
 
 def _function(path):

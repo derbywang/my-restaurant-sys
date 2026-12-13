@@ -8,6 +8,7 @@ the registers when an order has one.
 
 import frappe
 from ury.ury.api.branch_realtime import publish_to_branch
+from ury.ury.api.service_item import service_items_of_branch
 from frappe import _
 
 # One sentence for the register (the notification), the staff member who took the order, and the menu warning, so
@@ -33,7 +34,7 @@ def production_item_groups(branch):
 def items_without_kitchen(branch, item_codes):
     """[{item_code, item_name, item_group}] of the dishes (of `item_codes`) that no production unit of the branch makes."""
     groups = production_item_groups(branch)
-    found, seen = [], set()
+    found, seen = [], service_items_of_branch(branch)  # no kitchen is to make a service charge
     for code in item_codes:
         if code in seen:
             continue

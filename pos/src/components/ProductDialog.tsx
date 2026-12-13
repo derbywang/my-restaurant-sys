@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef, ChangeEvent } from 'react';
 import { X, Plus, Minus } from 'lucide-react';
 import { OrderItem, usePOSStore } from '../store/pos-store';
+import { maxQuantityFor } from '../lib/quantity-limit';
+import { mayTakeBackLine } from '../lib/sent-items';
 import { useRootStore } from '../store/root-store';
 import { cn } from '@ury/ui';
 import { formatCurrency } from '@ury/core';
@@ -45,8 +47,11 @@ const ProductDialog: React.FC<ProductDialogProps> = ({
     removeFromOrder, 
     setSelectedItem, 
     activeOrders,
-    menuItems
+    menuItems,
+    posProfile
   } = usePOSStore();
+  // 99 at most, except for the service charge item
+  const maxQuantity = maxQuantityFor(selectedItem?.item, posProfile?.service_charge_item);
   
 
   // State for the full item doc (used for all dialog content)
@@ -124,7 +129,9 @@ const ProductDialog: React.FC<ProductDialogProps> = ({
   const dialogRef = useRef<HTMLDivElement>(null);
   // editing a line that was already sent: not below what was sent, unless the user may take dishes back
   const mayTakeBack = useRootStore((state) => Boolean(state.permissions?.reduce_sent_items));
-  const quantityFloor = editMode && !mayTakeBack ? itemToReplace?.sentQuantity ?? 0 : 0;
+  const maySettle = useRootStore((state) => Boolean(state.permissions?.settle_payment));
+  const mayLower = mayTakeBackLine(selectedItem?.item, mayTakeBack, posProfile?.service_charge_item, maySettle);
+  const quantityFloor = editMode && !mayLower ? itemToReplace?.sentQuantity ?? 0 : 0;
 
   // Find existing item in cart based on current selections and comments
   const existingCartItem = selectedItem ? activeOrders.find(
@@ -229,7 +236,7 @@ const ProductDialog: React.FC<ProductDialogProps> = ({
 
   const handleIncrement = () => {
     const currentNum = quantity === '' ? 0 : parseFloat(quantity);
-    if (currentNum < 99) {
+    if (currentNum < maxQuantity) {
       setQuantity(Math.round((currentNum + 1) * 1000) / 1000 + '');
     }
   };
@@ -368,7 +375,7 @@ const ProductDialog: React.FC<ProductDialogProps> = ({
               <Input
                 type="number"
                 min="0"
-                max="99"
+                max={maxQuantity}
                 value={quantity}
                 onChange={(e) => handleQuantityChange(e.target.value)}
                 onBlur={() => {

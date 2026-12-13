@@ -483,8 +483,12 @@ def kot_execute(
 
     current_items = load_json(current_items)
     previous_items = load_json(previous_items)
-    new_invoice_items_array = create_order_items(previous_items)
-    new_Order_items_array = create_order_items(current_items)
+    # the service charge (「1 yen item × amount」) is no dish: the kitchen hears nothing of it
+    from ury.ury.api.service_item import service_item_of
+
+    service_item = service_item_of(pos_invoice.restaurant)
+    new_invoice_items_array = [row for row in create_order_items(previous_items) if row["item_code"] != service_item]
+    new_Order_items_array = [row for row in create_order_items(current_items) if row["item_code"] != service_item]
 
     final_array = compare_two_array(new_Order_items_array, new_invoice_items_array)
     removed_item = get_removed_items(new_invoice_items_array, new_Order_items_array)

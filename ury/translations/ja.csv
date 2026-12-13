@@ -44,3 +44,11 @@ Print the Trade Name,屋号を印字する
 Print the Business Name,事業者名を印字する
 Print the Address,住所を印字する
 Print the Phone,電話番号を印字する
+Service Charge Item,サービス料の商品
+"The item a service charge is entered with (1 yen × amount). Its line is shown as the service charge on URY JP Bill, has no kitchen ticket, and its quantity may be over 99.",サービス料を入力するための商品です（1円 × 金額）。この行は URY JP Bill ではサービス料欄に出し、厨房伝票は出さず、数量は 99 を超えて入力できます。
+Bill (before payment),請求明細（会計前）
+Bill Print Format,請求明細のフォーマット
+The format of the bill handed to the guest before payment. Receipts after payment are not changed.,会計前にお客様へ渡す明細の形式です。会計後の領収書は変わりません。
+Bill Logo,請求明細のロゴ
+Printed at the top of URY JP Bill. Without an image the name of the shop is printed.,URY JP Bill の上部に印字します。画像がない場合は店名を印字します。
+Staff Number,職員番号

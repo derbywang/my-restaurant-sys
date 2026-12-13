@@ -21,6 +21,7 @@ export interface PosProfileLimited {
   multiple_cashier: number;
   owner: string;
   edit_order_type?: number;
+  service_charge_item?: string | null;
 }
 
 export interface PosProfileLimitedResponse {
@@ -84,6 +85,7 @@ export interface PosProfileCombined extends PosProfileFull {
   multiple_cashier: number;
   edit_order_type?: number;
   view_all_status?: number;
+  service_charge_item?: string | null;
   custom_daily_pos_close?: number;
 }
 
@@ -126,6 +128,7 @@ export async function getCombinedPosProfile(): Promise<PosProfileCombined> {
     enable_discount: limitedProfile.enable_discount,
     multiple_cashier: limitedProfile.multiple_cashier,
     edit_order_type: limitedProfile.edit_order_type,
+    service_charge_item: limitedProfile.service_charge_item,
   };
 
   return combinedProfile;

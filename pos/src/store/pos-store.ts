@@ -18,9 +18,9 @@ import { DEFAULT_ORDER_TYPE, OrderType } from '../data/order-types';
 import { getTableOrder, TableOrder } from '../lib/order-api';
 import { mergeCartLines } from '../lib/invoice-cart';
 import { getPaymentModes, getPaymentModeTypes } from '../lib/payment-api';
+import { maxQuantityFor } from '../lib/quantity-limit';
 
 // Constants
-const MAX_QUANTITY = 99;
 const MIN_QUANTITY = 0;
 
 // Custom error class for cart operations
@@ -200,7 +200,7 @@ interface POSStore extends POSState {
   fetchTerritories: () => Promise<void>;
   getCartTotals: () => CartTotals;
   itemExistsInCart: (uniqueId: string) => boolean;
-  validateQuantity: (quantity: number) => boolean;
+  validateQuantity: (quantity: number, itemCode?: string) => boolean;
   getItemPrice: (item: OrderItem) => number;
   getItemQuantityFromCart: (item: MenuItem) => number;
   loadTableOrder: (table: string, carryDraft?: boolean) => Promise<void>;
@@ -549,8 +549,9 @@ export const usePOSStore = create<POSStore>((set, get) => ({
 
   addToOrder: async (item: OrderItem) => {
     try {
-      if (!get().validateQuantity(item.quantity)) {
-        throw new CartError(`Quantity must be between ${MIN_QUANTITY} and ${MAX_QUANTITY}`);
+      const maxQuantity = maxQuantityFor(item.item, get().posProfile?.service_charge_item);
+      if (!get().validateQuantity(item.quantity, item.item)) {
+        throw new CartError(`Quantity must be between ${MIN_QUANTITY} and ${maxQuantity}`);
       }
 
       const uniqueId = generateUniqueId(item);
@@ -561,8 +562,8 @@ export const usePOSStore = create<POSStore>((set, get) => ({
         const newQuantity = existingItem.quantity + item.quantity;
         const newComment = item.comment !== undefined ? item.comment : existingItem?.comment || "";
 
-        if (!get().validateQuantity(newQuantity)) {
-          throw new CartError(`Cannot add item. Total quantity would exceed ${MAX_QUANTITY}`);
+        if (!get().validateQuantity(newQuantity, item.item)) {
+          throw new CartError(`Cannot add item. Total quantity would exceed ${maxQuantity}`);
         }
 
         const newOrders = [...get().activeOrders];
@@ -597,8 +598,9 @@ export const usePOSStore = create<POSStore>((set, get) => ({
 
   updateQuantity: async (uniqueId: string, quantity: number) => {
     try {
-      if (!get().validateQuantity(quantity)) {
-        throw new CartError(`Quantity must be between ${MIN_QUANTITY} and ${MAX_QUANTITY}`);
+      const itemCode = get().activeOrders.find(line => line.uniqueId === uniqueId)?.item;
+      if (!get().validateQuantity(quantity, itemCode)) {
+        throw new CartError(`Quantity must be between ${MIN_QUANTITY} and ${maxQuantityFor(itemCode, get().posProfile?.service_charge_item)}`);
       }
 
       const newOrders = get().activeOrders.map(item =>
@@ -780,8 +782,9 @@ export const usePOSStore = create<POSStore>((set, get) => ({
     return get().activeOrders.some(item => item.uniqueId === uniqueId);
   },
 
-  validateQuantity: (quantity: number): boolean => {
-    return !isNaN(quantity) && quantity >= MIN_QUANTITY && quantity <= MAX_QUANTITY;
+  validateQuantity: (quantity: number, itemCode?: string): boolean => {
+    const max = maxQuantityFor(itemCode, get().posProfile?.service_charge_item);
+    return !isNaN(quantity) && quantity >= MIN_QUANTITY && quantity <= max;
   },
 
   getItemPrice: (item: OrderItem): number => {

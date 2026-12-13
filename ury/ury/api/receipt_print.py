@@ -14,6 +14,7 @@ from frappe import _
 from frappe.utils import now_datetime
 
 from ury.printing import bitmap, service
+from ury.ury.api.bill import bill_html
 from ury.ury.api.pos_permissions import require_billing_permission
 
 RENDERER = bitmap.receipt_raster
@@ -92,7 +93,8 @@ def print_bill(invoice, print_format=None):
 		return {"ok": False, "message": NO_PRINTER}
 	if not print_format:
 		print_format = frappe.db.get_value("POS Profile", doc.pos_profile, "print_format")
-	html = frappe.get_print("POS Invoice", invoice, print_format, no_letterhead=1)
+	# the bill before payment may have a layout of its own (URY Restaurant > Bill Print Format); None: the format as it was
+	html = bill_html(doc, print_format) or frappe.get_print("POS Invoice", invoice, print_format, no_letterhead=1)
 	return _answer(service.send(config, html=html, pulse=False, renderer=RENDERER))
 
 

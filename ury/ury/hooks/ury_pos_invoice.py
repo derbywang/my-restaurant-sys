@@ -3,6 +3,8 @@ from ury.ury.api.branch_realtime import publish_to_branch
 from datetime import datetime
 from frappe.utils import now_datetime, get_time, now, get_datetime
 from ury.ury.api.pos_permissions import can_reduce_sent_items
+from ury.ury.api.service_item import correctable_service_item
+from ury.ury.hooks.ury_bill_change import record_bill_change
 from ury.ury.hooks.ury_pos_invoice_return import clear_links_of_the_sale, validate_return
 from ury.ury.doctype.ury_order.ury_order import (
     _get_table_group,
@@ -30,6 +32,7 @@ def validate(doc, method):
     validate_invoice(doc, method)
     validate_customer(doc, method)
     validate_price_list(doc, method)
+    record_bill_change(doc)  # the band of the bill; never stops the save
 
 
 def before_submit(doc, method):
@@ -103,6 +106,8 @@ def validate_invoice(doc, method):
             item.item_code: {"qty": item.qty, "name": item.item_name} 
             for item in doc.items
         }
+        # the service charge line is not a dish: who may settle the bill may correct it
+        original_items.pop(correctable_service_item(doc.restaurant), None)
           
         # Check for removed items
         removed_items = set(original_items.keys()) - set(current_items.keys())

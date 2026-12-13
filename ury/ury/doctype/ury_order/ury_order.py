@@ -11,6 +11,7 @@ from erpnext.controllers.queries import item_query
 from ury.ury_pos.api import getBranch, getBranchRoom, getRoom, posOpening
 from ury.ury.api.merged_bill import allocate_payments, apply_pair_tax, check_change_is_cash, check_expected_total, lock_for_payment
 from ury.ury.api.pos_permissions import DISCOUNT_ROLES, can_reduce_sent_items, require_billing_permission
+from ury.ury.api.service_item import correctable_service_item
 from ury.ury.api.ury_kot_generate import kot_execute
 from ury.ury.api.ury_kot_generate import process_items_for_cancel_kot
 
@@ -739,6 +740,8 @@ def split_bill(source_invoice, items_to_move, customer=None):
 
     new_invoice.custom_split_from = source.name
     new_invoice.custom_split_group = split_group
+    # the part that moves keeps what the band of the bill said
+    new_invoice.custom_bill_change = source.get("custom_bill_change")
     new_invoice.invoice_printed = 0
     new_invoice.invoice_created = 0
 
@@ -1742,6 +1745,9 @@ def sync_order(
             previous_qty_by_item[prev["item_code"]] = previous_qty_by_item.get(
                 prev["item_code"], 0
             ) + flt(prev["qty"])
+
+        # a wrong service charge is corrected by whoever may settle the bill (it is not a dish)
+        previous_qty_by_item.pop(correctable_service_item(invoice.restaurant), None)
 
         for item_code, prev_qty in previous_qty_by_item.items():
             if requested_qty_by_item.get(item_code, 0) < prev_qty:

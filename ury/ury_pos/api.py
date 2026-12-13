@@ -1,4 +1,5 @@
 import frappe
+from ury.ury.api.service_item import service_item_of
 import json
 from frappe import _
 from datetime import date, datetime, timedelta
@@ -874,7 +875,9 @@ def getPosProfile():
         "multiple_cashier":multiple_cashier,
         "owner":owner,
         "edit_order_type":edit_order_type,
-        "enable_kot_reprint":enable_kot_reprint
+        "enable_kot_reprint":enable_kot_reprint,
+        # the one item whose quantity may be over 99 (the service charge is entered as 1 yen x amount)
+        "service_charge_item": service_item_of(pos_profiles.restaurant),
 
     }
 

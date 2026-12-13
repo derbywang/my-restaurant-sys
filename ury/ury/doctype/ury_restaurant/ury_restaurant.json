@@ -33,6 +33,7 @@
   "service_charge_rate",
   "service_charge_rounding",
   "service_charge_taxable",
+  "service_charge_item",
   "receipt_section",
   "invoice_registered",
   "receipt_trade_name",
@@ -44,7 +45,10 @@
   "receipt_show_trade_name",
   "receipt_show_business_name",
   "receipt_show_address",
-  "receipt_show_phone"
+  "receipt_show_phone",
+  "bill_section",
+  "bill_print_format",
+  "bill_logo"
  ],
  "fields": [
   {
@@ -205,6 +209,13 @@
    "depends_on": "service_charge_enabled"
   },
   {
+   "description": "The item a service charge is entered with (1 yen × amount). Its line is shown as the service charge on URY JP Bill, has no kitchen ticket, and its quantity may be over 99.",
+   "fieldname": "service_charge_item",
+   "fieldtype": "Link",
+   "label": "Service Charge Item",
+   "options": "Item"
+  },
+  {
    "fieldname": "receipt_section",
    "fieldtype": "Section Break",
    "label": "Receipt and Invoice Registration"
@@ -272,11 +283,30 @@
    "fieldtype": "Check",
    "label": "Print the Phone",
    "default": "1"
+  },
+  {
+   "fieldname": "bill_section",
+   "fieldtype": "Section Break",
+   "label": "Bill (before payment)"
+  },
+  {
+   "default": "URY JP Receipt",
+   "description": "The format of the bill handed to the guest before payment. Receipts after payment are not changed.",
+   "fieldname": "bill_print_format",
+   "fieldtype": "Select",
+   "label": "Bill Print Format",
+   "options": "URY JP Receipt\nURY JP Bill"
+  },
+  {
+   "description": "Printed at the top of URY JP Bill. Without an image the name of the shop is printed.",
+   "fieldname": "bill_logo",
+   "fieldtype": "Attach Image",
+   "label": "Bill Logo"
   }
  ],
  "image_field": "image",
  "links": [],
- "modified": "2026-12-09 12:00:00.000000",
+ "modified": "2026-12-13 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "URY",
  "name": "URY Restaurant",

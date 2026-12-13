@@ -1,0 +1,77 @@
+{#- URY JP Bill: the bill handed over before payment, laid out for 58 mm paper (384 dots). Data: ury.ury.api.bill. -#}
+{%- set b = jp_bill_data(doc) -%}
+<style>
+	.jp-bill { width: 48mm; font-size: 12px; line-height: 1.4; color: #000; }
+	.jp-bill table { width: 100%; border-collapse: collapse; }
+	.jp-bill table.fixed { table-layout: fixed; }
+	/* the print page of Frappe pads every cell; these selectors are more specific than its rules */
+	.jp-bill td, .jp-bill th, .print-format .jp-receipt.jp-bill td, .print-format .jp-receipt.jp-bill th { padding: 1px 2px !important; vertical-align: top !important; }
+	.jp-bill .box td, .jp-bill .box th, .print-format .jp-receipt.jp-bill .box td, .print-format .jp-receipt.jp-bill .box th { border: 1px solid #000 !important; }
+	.jp-bill .head > tbody > tr > td, .print-format .jp-receipt.jp-bill .head > tbody > tr > td { border: 0 !important; padding: 0 !important; }
+	.jp-bill .sum { margin-top: -1px; }
+	/* the label of a sum: right of the middle, clear of the amount */
+	.jp-bill .sum td.label, .print-format .jp-receipt.jp-bill .sum td.label { text-align: right; padding-right: 2.5em !important; }
+	.jp-bill .total td, .print-format .jp-receipt.jp-bill .total td { font-size: 18px; font-weight: bold; border: 0 !important; border-bottom: 2px solid #000 !important; }
+	.jp-bill th { font-weight: bold; text-align: center; white-space: nowrap; }
+	.jp-bill .r { text-align: right; white-space: nowrap; }
+	.jp-bill .name { word-wrap: break-word; }
+	.jp-bill .indent { padding-left: 1em; }
+	.jp-bill .shop { font-size: 20px; font-weight: bold; text-align: center; margin-bottom: 4px; padding: 0 8px; word-wrap: break-word; }
+	.jp-bill .when { margin-top: 4px; font-size: 10px; white-space: nowrap; }
+	/* a part that moves to the next line as a whole: the number of the staff and the name */
+	.jp-bill .part { display: inline-block; white-space: nowrap; }
+	.jp-bill .slip { margin-top: 3px; }
+	.jp-bill .slip td { white-space: nowrap; }
+	.jp-bill .c { text-align: center; }
+	.jp-bill .band { background: #000; color: #fff; text-align: center; font-weight: bold; margin-top: 6px; padding: 2px 0; }
+</style>
+<div class="jp-receipt jp-bill">
+	<table class="fixed head">
+		<colgroup><col style="width: 46%"><col></colgroup>
+		<tr>
+			<td>
+				{%- if b.logo %}
+				<div class="c"><img src="{{ b.logo }}" style="max-width: 100%; width: {{ b.logo_css }}"></div>
+				{%- else %}
+				<div class="shop">{{ b.shop_name|e }}</div>
+				{%- endif %}
+				<div class="when">{{ b.date }}<br>{{ b.time }}</div>
+			</td>
+			<td>
+				<table class="box fixed">
+					<colgroup><col style="width: 31%"><col></colgroup>
+					<tr><th>卓番</th><td class="name">{{ b.table|e }}</td></tr>
+					<tr><th>人数</th><td>{{ b.pax }}</td></tr>
+					<tr><th>担当</th><td class="name">
+						{%- if b.staff_number %}<span class="part">{{ b.staff_number|e }}</span> {% endif -%}
+						<span{% if not b.staff_name_breaks %} class="part"{% endif %} style="font-size: {{ b.staff_name_px }}px">{{ b.staff_name|e }}</span></td></tr>
+				</table>
+			</td>
+		</tr>
+	</table>
+	<table class="box fixed slip">
+		<colgroup><col style="width: 28%"><col></colgroup>
+		<tr><th>伝票No</th><td style="font-size: {{ b.invoice_px }}px">{{ b.invoice|e }}</td></tr>
+	</table>
+	<table class="box fixed" style="margin-top: 4px">
+		<colgroup><col style="width: 19%"><col><col style="width: 25%"></colgroup>
+		<tr><th>数</th><th>メニュー名</th><th>金額</th></tr>
+		{%- for line in b.lines %}
+		<tr><td class="r">{{ line.qty }}</td><td class="name"><div{% if line.indent %} class="indent"{% endif %}>{{ line.name|e }}</div></td><td class="r">{{ line.amount }}</td></tr>
+		{%- endfor %}
+	</table>
+	<table class="box fixed sum">
+		<colgroup><col style="width: 68%"><col></colgroup>
+		<tr><td class="label">小　計</td><td class="r">{{ b.subtotal }}</td></tr>
+		{%- if b.discount %}<tr><td class="label">割　引</td><td class="r">-{{ b.discount }}</td></tr>{% endif %}
+		<tr><td class="label">外　税</td><td class="r">{{ b.tax }}</td></tr>
+		<tr><td class="label">サービス料</td><td class="r">{{ b.service }}</td></tr>
+	</table>
+	<table class="total">
+		<tr><td>合　計</td><td class="r">{{ b.total }}</td></tr>
+	</table>
+	{%- if b.barcode %}
+	<div class="c" style="margin-top: 6px"><img src="{{ b.barcode }}" style="width: {{ b.barcode_width }}; height: {{ b.barcode_height }}"></div>
+	{%- endif %}
+	<div class="band">** {{ b.band }} **</div>
+</div>

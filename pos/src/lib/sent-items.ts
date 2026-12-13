@@ -11,6 +11,19 @@ export interface SentLine {
 
 const sent = (line: SentLine): number => line.sentQuantity ?? 0;
 
+/**
+ * May this line go below what was sent. The service charge line is money, not a dish: whoever may settle a bill may
+ * correct it even where nobody takes dishes back. The server decides again (`sync_order`).
+ */
+export function mayTakeBackLine(
+  itemCode: string | undefined,
+  mayTakeBack: boolean,
+  serviceItem: string | null | undefined,
+  maySettle: boolean
+): boolean {
+  return mayTakeBack || (maySettle && Boolean(serviceItem) && itemCode === serviceItem);
+}
+
 /** The minus button: below what was sent only if the user may take dishes back. */
 export function canDecrease(line: SentLine, mayTakeBack: boolean): boolean {
   return mayTakeBack || line.quantity > sent(line);

@@ -8,6 +8,7 @@ from ury.role_permissions import setup_role_permissions
 
 def after_install():
     create_custom_fields(get_custom_fields())
+    create_custom_fields(get_bill_custom_fields())
     add_roles_to_administrator()
     setup_role_permissions()
 
@@ -21,6 +22,33 @@ def add_roles_to_administrator():
 def before_uninstall():
 	delete_custom_fields(get_custom_fields())
  
+def get_bill_custom_fields():
+	"""The fields of the bill handed over before payment (URY JP Bill); also added by the patch add_bill_fields."""
+	return {
+		"POS Invoice": [
+			{
+				"fieldname": "custom_bill_change",
+				"fieldtype": "Data",
+				"label": "Bill Change",
+				"insert_after": "invoice_printed",
+				"read_only": 1,
+				"hidden": 1,
+				"no_copy": 1,
+				"translatable": 0,
+			}
+		],
+		"User": [
+			{
+				"fieldname": "custom_staff_number",
+				"fieldtype": "Data",
+				"label": "Staff Number",
+				"insert_after": "full_name",
+				"translatable": 0,
+			}
+		],
+	}
+
+
 def get_custom_fields():
 	"""URY specific custom fields that need to be added to the masters in ERPNext"""
 	return {

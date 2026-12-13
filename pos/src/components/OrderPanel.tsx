@@ -28,6 +28,7 @@ import {
   noteIsLocked,
   noteLockedMessageKey,
   wouldEmptyASentOrder,
+  mayTakeBackLine,
 } from '../lib/sent-items';
 import { ROUTE_AFTER_SUBMIT, tableForSubmit } from '../lib/order-tabs';
 
@@ -60,6 +61,9 @@ const OrderPanel = () => {
   const user = useRootStore((state: RootState) => state.user);
   // taking back a dish that was already sent: the cashier and the manager (the server decides)
   const mayTakeBack = useRootStore((state: RootState) => Boolean(state.permissions?.reduce_sent_items));
+  const maySettle = useRootStore((state: RootState) => Boolean(state.permissions?.settle_payment));
+  const serviceItem = usePOSStore((state) => state.posProfile?.service_charge_item);
+  const mayLower = (itemCode: string | undefined) => mayTakeBackLine(itemCode, mayTakeBack, serviceItem, maySettle);
   const [editingItem, setEditingItem] = useState<typeof activeOrders[0] | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showCommentDialog, setShowCommentDialog] = useState(false);
@@ -332,7 +336,7 @@ const OrderPanel = () => {
                       <Button
                         onClick={() => {
                           // below what was sent only for those who may take dishes back
-                          const floor = mayTakeBack ? 0 : item.sentQuantity ?? 0;
+                          const floor = mayLower(item.item) ? 0 : item.sentQuantity ?? 0;
                           const newQuantity = Math.max(floor, Math.round((item.quantity - 1) * 1000) / 1000);
                           if (newQuantity <= 0) {
                             removeLine(item.uniqueId!);
@@ -343,7 +347,7 @@ const OrderPanel = () => {
                         variant="outline"
                         size="icon"
                         className="w-8 h-8 rounded-full"
-                        disabled={isInteractionDisabled || !canDecrease(item, mayTakeBack)}
+                        disabled={isInteractionDisabled || !canDecrease(item, mayLower(item.item))}
                       >
                         -
                       </Button>
@@ -359,7 +363,7 @@ const OrderPanel = () => {
                       </Button>
                     </div>
                     
-                    {canRemoveLine(item, mayTakeBack) && (
+                    {canRemoveLine(item, mayLower(item.item)) && (
                       <Button
                         onClick={() => removeLine(item.uniqueId!)}
                         variant="ghost"

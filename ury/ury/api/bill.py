@@ -150,25 +150,43 @@ def _staff(user):
 
 def _lines(rows):
 	"""The dishes in the order they were entered, each with its toppings indented below it. Two entries of the same dish
-	with the same toppings are one. A topping added later, after another dish, is a line of its own with its whole name."""
+	with the same toppings are one. A topping that does not follow its dish goes below it when the bill has exactly one row
+	of a dish that lists it (`Item Add On`); with none or several, it is a line of its own with its whole name."""
 	addons = {}
 	codes = [row.item_code for row in rows]
 	if codes:
 		for found in frappe.get_all("Item Add On", filters={"parenttype": "Item", "parent": ["in", codes]}, fields=["parent", "item"]):
 			addons.setdefault(found.parent, set()).add(found.item)
 
+	def short(name, dish):
+		prefix = dish["name"] + TOPPING_JOINER
+		return name[len(prefix):] if name.startswith(prefix) and len(name) > len(prefix) else name
+
 	blocks = []  # [the dish, its toppings]
+	apart = []  # the toppings that do not follow their dish
+	every_topping = set().union(*addons.values()) if addons else set()
 	for row in rows:
 		name = row.item_name or row.item_code
 		entry = {"code": row.item_code, "name": name, "rate": flt(row.rate), "qty": flt(row.qty), "amount": flt(row.amount)}
 		if blocks:
 			dish = blocks[-1][0]
-			prefix = dish["name"] + TOPPING_JOINER
-			if row.item_code in addons.get(dish["code"], ()) or name.startswith(prefix):
-				entry["name"] = name[len(prefix):] if name.startswith(prefix) and len(name) > len(prefix) else name
+			if row.item_code in addons.get(dish["code"], ()) or name.startswith(dish["name"] + TOPPING_JOINER):
+				entry["name"] = short(name, dish)
 				blocks[-1][1].append(entry)
 				continue
-		blocks.append([entry, []])
+		block = [entry, []]
+		blocks.append(block)
+		if row.item_code in every_topping:
+			apart.append(block)
+
+	# after all rows: the dish of a topping may come later than the topping
+	for block in apart:
+		topping = block[0]
+		owners = [other for other in blocks if topping["code"] in addons.get(other[0]["code"], ())]
+		if len(owners) == 1:
+			blocks.remove(block)
+			topping["name"] = short(topping["name"], owners[0][0])
+			owners[0][1].append(topping)
 
 	joined = {}
 	for dish, toppings in blocks:

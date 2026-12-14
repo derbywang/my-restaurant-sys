@@ -356,6 +356,38 @@ def made_up_bill(**values):
 	)
 
 
+class TestAToppingApartFromItsDish(BillCase):
+	"""An edited line used to move to the end of the order, so a topping came before its dish or after another one."""
+
+	TOPPINGS = {"ダミー丼": ["ダミー丼・わさび", "ダミー丼・大盛り"]}
+
+	def lines(self, *names):
+		rows = [
+			frappe._dict(item_code=name, item_name=name, qty=1, rate=100, amount=100 * (name != "ダミー丼・わさび"))
+			for name in names
+		]
+		links = [frappe._dict(parent=dish, item=item) for dish, items in self.TOPPINGS.items() for item in items]
+		with patch.object(bill.frappe, "get_all", lambda *args, **kwargs: links):
+			return [(line["name"], line["indent"]) for line in bill._lines(rows)]
+
+	def test_it_goes_below_the_only_row_of_its_dish(self):
+		self.assertEqual(
+			self.lines("ダミー汁", "ダミー丼・わさび", "ダミー丼", "ダミー丼・大盛り"),
+			[("ダミー汁", False), ("ダミー丼", False), ("大盛り", True), ("わさび", True)],
+		)
+		self.assertEqual(
+			self.lines("ダミー丼", "ダミー汁", "ダミー丼・大盛り"),
+			[("ダミー丼", False), ("大盛り", True), ("ダミー汁", False)],
+		)
+
+	def test_with_two_rows_of_the_dish_or_none_it_keeps_its_whole_name(self):
+		self.assertEqual(
+			self.lines("ダミー丼", "ダミー丼", "ダミー汁", "ダミー丼・大盛り"),
+			[("ダミー丼", False), ("ダミー汁", False), ("ダミー丼・大盛り", False)],
+		)
+		self.assertEqual(self.lines("ダミー汁", "ダミー丼・大盛り"), [("ダミー汁", False), ("ダミー丼・大盛り", False)])
+
+
 class TestWhatIsPrinted(BillCase):
 	def setUp(self):
 		super().setUp()

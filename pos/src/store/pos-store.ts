@@ -17,6 +17,7 @@ import {
 import { DEFAULT_ORDER_TYPE, OrderType } from '../data/order-types';
 import { getTableOrder, TableOrder } from '../lib/order-api';
 import { mergeCartLines } from '../lib/invoice-cart';
+import { insertLine, placeToppings, toppingCodes } from '../lib/topping-order';
 import { getPaymentModes, getPaymentModeTypes } from '../lib/payment-api';
 import { maxQuantityFor } from '../lib/quantity-limit';
 
@@ -178,7 +179,8 @@ interface POSStore extends POSState {
   fetchAggregatorMenu: (aggregator: string) => Promise<void>;
   fetchCategories: () => Promise<void>;
   fetchPaymentModes: () => Promise<void>;
-  addToOrder: (item: OrderItem) => Promise<void>;
+  /** `place`: where a new line goes (see lib/topping-order.ts); without it, at the end. */
+  addToOrder: (item: OrderItem, place?: { at?: number; after?: string }) => Promise<void>;
   removeFromOrder: (uniqueId: string) => Promise<void>;
   updateQuantity: (uniqueId: string, quantity: number) => Promise<void>;
   clearOrder: () => Promise<void>;
@@ -547,7 +549,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
     set({ cartId: uuidv4() });
   },
 
-  addToOrder: async (item: OrderItem) => {
+  addToOrder: async (item: OrderItem, place = {}) => {
     try {
       const maxQuantity = maxQuantityFor(item.item, get().posProfile?.service_charge_item);
       if (!get().validateQuantity(item.quantity, item.item)) {
@@ -573,10 +575,11 @@ export const usePOSStore = create<POSStore>((set, get) => ({
           comment: newComment
         };
         
-        set({ activeOrders: newOrders });
+        set({ activeOrders: placeToppings(newOrders, toppingCodes(get().menuItems)) });
       } else {
-        const newOrders = [...get().activeOrders, { ...item, uniqueId }];
-        set({ activeOrders: newOrders });
+        const toppings = toppingCodes(get().menuItems);
+        const newOrders = insertLine(get().activeOrders, { ...item, uniqueId }, toppings, place);
+        set({ activeOrders: placeToppings(newOrders, toppings) });
       }
     } catch (error) {
       if (error instanceof CartError) {
@@ -829,7 +832,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
             ...orderItem,
             uniqueId: generateUniqueId(orderItem as OrderItem)
           } as OrderItem;
-        }));
+        }), toppingCodes(get().menuItems));
 
         set({
           tableOrder: response,
@@ -882,7 +885,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
     if (!pendingDraft) return;
     // the table's own lines come first (the same dish becomes one line); the lines added now have not been sent to the kitchen
     const added = pendingDraft.items.map((item) => ({ ...item, sentQuantity: 0 }));
-    set({ activeOrders: mergeCartLines([...activeOrders, ...added]), pendingDraft: null });
+    set({ activeOrders: mergeCartLines([...activeOrders, ...added], toppingCodes(get().menuItems)), pendingDraft: null });
   },
 
   cancelPendingDraft: () => {

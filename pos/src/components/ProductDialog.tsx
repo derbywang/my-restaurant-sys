@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, ChangeEvent } from 'react';
 import { X, Plus, Minus } from 'lucide-react';
-import { OrderItem, usePOSStore } from '../store/pos-store';
+import { OrderItem, generateUniqueId, usePOSStore } from '../store/pos-store';
 import { maxQuantityFor } from '../lib/quantity-limit';
 import { mayTakeBackLine } from '../lib/sent-items';
 import { useRootStore } from '../store/root-store';
@@ -258,16 +258,22 @@ const ProductDialog: React.FC<ProductDialogProps> = ({
       return;
     }
 
+    // an edited dish goes back to its old place
+    let at: number | undefined;
     if (editMode && itemToReplace?.uniqueId) {
+      at = activeOrders.findIndex((line) => line.uniqueId === itemToReplace.uniqueId);
       // Remove the old item first
       removeFromOrder(itemToReplace.uniqueId);
     }
 
     // the dish as a cart line, then each selected add-on as a line of its own (only the add-ons for "toppings only")
-    linesToAdd(
+    const lines = linesToAdd(
       { selectedItem, basePrice, quantity: numericQuantity, comment: comments, addons: selectedAddons, toppingsOnly },
       menuItems
-    ).forEach((line) => addToOrder(line));
+    );
+    const dish = toppingsOnly ? undefined : lines[0];
+    const dishId = dish && generateUniqueId(dish);
+    lines.forEach((line) => addToOrder(line, line === dish ? { at } : { after: dishId }));
 
     handleClose();
   };

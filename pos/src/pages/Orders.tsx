@@ -22,6 +22,7 @@ import { call } from '@ury/core';
 import type { OrderType } from '../data/order-types';
 import { getOrderByName, splitBill } from '../lib/order-api';
 import { cartLinesFromInvoice } from '../lib/invoice-cart';
+import { toppingCodes } from '../lib/topping-order';
 import { mergeDetailRows } from '../lib/order-detail-rows';
 import {
   getOrdersTabForInvoice,
@@ -232,7 +233,7 @@ export default function Orders() {
       // through the rule of the tables: an order the user may not see (a waiter's of another waiter) is refused
       const order = await getOrderByName(selectedOrder.name, selectedOrder.order_type);
       if (!order) throw new Error('Failed to fetch order details');
-      const items = cartLinesFromInvoice(order.items, generateUniqueId);
+      const items = cartLinesFromInvoice(order.items, generateUniqueId, toppingCodes(usePOSStore.getState().menuItems));
 
       // Open the draft order as a new tab without disturbing existing tabs.
       // If the same draft is already open, it will just switch to that tab.

@@ -245,6 +245,22 @@ scheduler 是否在跑、Error Log、未执行的补丁，都由 `deploy_check` 
 
 `migrate` 之前按 CLAUDE.md 的规则，我先把这次会执行的补丁和结构改动列给你（在开发环境对比 `patches.txt` 得到），你确认了才更新。
 
+### 构建前后的交换区（2026-12-14 起）
+
+构建（`--no-cache`）会把内存页挤进交换区，构建结束后不会自己全部回来。
+
+1. **构建前**：记下已用交换区 `free -m | awk '/^Swap:/ {print $3}'`（即 `health.sh` 的 `swap_used_mb`）。
+2. **构建和检查之后**：再看一次。**比构建前多 200 MB 以上**，就在营业时间外解消（下面）。`update.sh` 换过容器后会少一部分，以解消前的实际数字为准。
+3. **稳定性计测期间（5.2）不构建。** 必须构建时，解消之后重新起算。
+
+解消前先确认（只读）：`free -m`（`available` 要比已用交换区多 1 GB 以上）、`swapon --show` 里的每个交换区在 `/etc/fstab` 里都有记录（`grep -w swap /etc/fstab`）。时间避开 03:15～03:45 和每小时 00～10 分；不在构建中，没有进行中的订单。
+
+#### ⚠ 解消交换区（确认上面的条件后才执行）
+
+    sudo swapoff -a && sudo swapon -a
+
+执行中不要按 Ctrl+C。报 `Cannot allocate memory` 时停下来，不要重试。完成后 `swapon --show` 确认交换区回来了，再跑一次 `sudo /opt/ury/app/deploy/health.sh record`。
+
 ### 升级系统软件包（`apt upgrade`），尤其是内核、GRUB、shim、systemd
 
 这和上面的"放新版本"（`update.sh`）不是一回事：这是升级服务器的 Ubuntu。**自动安全更新不会自己重启**（`Automatic-Reboot "false"`），所以重启要你自己做，并且：
@@ -298,6 +314,11 @@ scheduler 是否在跑、Error Log、未执行的补丁，都由 `deploy_check` 
       # 期间从 STABILITY_FROM（默认 2026-12-14 08:00:00，写在 /etc/ury/deploy.conf 里可改）算到现在；--from / --to 可以临时指定
 
   **判定标准（你定的）**：可用内存最低 **≥ 1500 MB**；swap 最多 **≤ 500 MB**；下单 p95（最近排名法，全部订单）**≤ 1.5 秒**；**内存增长 ≤ 20%**（在用内存 = 总内存 − 可用内存；前 12 小时的中位数 → 后 12 小时的中位数）。**结论**要 96 小时的记录和至少 30 单（不够就说“数据不足”，退出码 2，不会给“合格”）；**初步**用现有的数据，并在这些情况下写“要注意”：可用内存不到 2000 MB、swap 在增长（后 12 小时比前 12 小时高 50 MB 以上）、内存每天涨超过 5%（→ 当晚决定要不要换机器）。退出码：0 = 在标准内，1 = 有项目超标，2 = 数据不足。**报告还会列出最慢一单和超过 2 秒的单数（只作参考）**；5.1 里“每个容器的增长”“最慢不超过 3 秒”仍可以手工看。
+
+- **起算时间和交换区**：合格线（≤ 500 MB）和脚本不改。期间里有构建时，先按第 4 节解消交换区，**马上跑一次 `health.sh record`**，用那一刻作为 `--from`（解消之前的读数不计入）。`conclusion` 要从这一刻起满 96 小时的记录，之前的订单也不计入：
+
+      sudo /opt/ury/app/deploy/stability_report.sh preliminary --from "YYYY-MM-DD HH:MM:00"
+      sudo /opt/ury/app/deploy/stability_report.sh conclusion  --from "YYYY-MM-DD HH:MM:00" --mail
 
 - **自动**：`health.sh record` 每小时一段（第 3 节），保留 7 天，试营业 4 天都在。12/18 汇总（只读日志；上面的报告脚本已经包含这些，下面是手工看细节用的）：
 

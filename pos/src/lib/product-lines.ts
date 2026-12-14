@@ -58,3 +58,11 @@ export function linesToAdd(choice: Choice, menuItems: MenuItem[]): OrderItem[] {
   }
   return lines;
 }
+
+/**
+ * The toppings the order already has for this dish (by the name 「dish・topping」): the dialog of an edited line shows them
+ * as added and does not add them a second time. Their quantity is changed on their own line.
+ */
+export function addedToppings(cart: Array<{ item: string; name: string }>, dishName: string): Set<string> {
+  return new Set(cart.filter((line) => line.name.startsWith(`${dishName}・`)).map((line) => line.item));
+}

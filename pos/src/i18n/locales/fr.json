@@ -412,6 +412,8 @@
     "settings": "Paramètres"
   },
   "product_dialog": {
+    "topping_added": "Ajouté",
+    "topping_added_hint": "La quantité d’un supplément ajouté se modifie sur sa propre ligne de la commande.",
     "special_instructions": "Instructions spéciales",
     "special_instructions_placeholder": "Ajoutez des instructions spéciales ou des notes pour cet article...",
     "quantity": "Quantité",

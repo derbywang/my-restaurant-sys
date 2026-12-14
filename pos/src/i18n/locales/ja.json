@@ -477,6 +477,8 @@
     "settings": "設定"
   },
   "product_dialog": {
+    "topping_added": "追加済み",
+    "topping_added_hint": "追加済みのトッピングの数は、注文一覧のその行で変えます。",
     "special_instructions": "特別なご要望",
     "special_instructions_placeholder": "この商品に関する特別なご要望やメモを入力...",
     "quantity": "数量",

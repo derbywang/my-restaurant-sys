@@ -477,6 +477,8 @@
     "settings": "Settings"
   },
   "product_dialog": {
+    "topping_added": "Added",
+    "topping_added_hint": "Change the number of an added topping on its own line of the order.",
     "special_instructions": "Special Instructions",
     "special_instructions_placeholder": "Add any special instructions or notes for this item...",
     "quantity": "Quantity",

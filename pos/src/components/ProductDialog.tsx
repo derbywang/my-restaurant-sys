@@ -9,7 +9,7 @@ import { formatCurrency } from '@ury/core';
 import { Button, Dialog, DialogContent, Input } from '@ury/ui';
 import { db } from '@ury/core';
 import { t } from '../i18n';
-import { canAddChoice, choiceTotal, linesToAdd } from '../lib/product-lines';
+import { addedToppings, canAddChoice, choiceTotal, linesToAdd } from '../lib/product-lines';
 
 interface Variant {
   id: string;
@@ -215,6 +215,9 @@ const ProductDialog: React.FC<ProductDialogProps> = ({
   }, []);
 
   if (!selectedItem) return null;
+
+  // editing a line: the toppings the order has for this dish are shown as added and cannot be chosen a second time
+  const alreadyAdded = editMode ? addedToppings(activeOrders, selectedItem.name) : new Set<string>();
 
   // Always get price from menuItems for the main item
   const basePrice = selectedItem?.price ? Number(selectedItem.price) : 0;
@@ -446,20 +449,26 @@ const ProductDialog: React.FC<ProductDialogProps> = ({
                     <button
                       key={addon.id}
                       onClick={() => handleAddonToggle({ id: addon.id, name: addon.name, price: Number(addon.price) })}
+                      disabled={alreadyAdded.has(addon.id)}
                       className={cn(
-                        'w-full p-3 rounded-lg border text-left',
-                        selectedAddons.some(item => item.id === addon.id)
+                        'w-full p-3 rounded-lg border text-left disabled:bg-gray-100 disabled:text-gray-500',
+                        selectedAddons.some(item => item.id === addon.id) || alreadyAdded.has(addon.id)
                           ? 'border-blue-500 bg-blue-50'
                           : 'border-gray-200 hover:border-blue-200'
                       )}
                     >
                       <div className="flex justify-between items-center">
                         <span>{addon.name}</span>
-                        <span className="text-sm text-gray-500">+{formatCurrency(Number(addon.price))}</span>
+                        <span className="text-sm text-gray-500">
+                          {alreadyAdded.has(addon.id) ? t('product_dialog.topping_added') : `+${formatCurrency(Number(addon.price))}`}
+                        </span>
                       </div>
                     </button>
                   ))}
                 </div>
+                {alreadyAdded.size > 0 && (
+                  <p className="mt-2 text-xs text-gray-500">{t('product_dialog.topping_added_hint')}</p>
+                )}
                 {!editMode && (
                   <label className="mt-4 flex items-start gap-2 text-sm text-gray-700">
                     <input

@@ -477,6 +477,8 @@
     "settings": "设置"
   },
   "product_dialog": {
+    "topping_added": "已添加",
+    "topping_added_hint": "已添加的加料，数量请在订单里它自己的那一行上修改。",
     "special_instructions": "特殊要求",
     "special_instructions_placeholder": "请输入此菜品的特殊要求或备注...",
     "quantity": "数量",

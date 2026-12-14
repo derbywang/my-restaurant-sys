@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canAddChoice, choiceTotal, linesToAdd } from './product-lines';
+import { addedToppings, canAddChoice, choiceTotal, linesToAdd } from './product-lines';
 
 const main = { id: '握り', item: '握り', name: '握り', item_name: '握り', price: 1000, image: null, course: '握り' } as never;
 const menu = [
@@ -39,5 +39,17 @@ describe('the lines the dialog of a dish puts in the order', () => {
   it('the total of the dialog leaves the dish out when only toppings are added', () => {
     expect(choiceTotal(1000, [big, miso], 2, false)).toBe(2500);
     expect(choiceTotal(1000, [big, miso], 2, true)).toBe(500);
+  });
+});
+
+describe('the toppings a dish already has in the order', () => {
+  const cart = [
+    { item: '握り', name: '握り' },
+    { item: '握り・大盛り', name: '握り・大盛り' },
+    { item: '丼・味噌汁', name: '丼・味噌汁' },
+  ];
+  it('are those of this dish only', () => {
+    expect([...addedToppings(cart, '握り')]).toEqual(['握り・大盛り']);
+    expect([...addedToppings(cart, '巻き')]).toEqual([]);
   });
 });

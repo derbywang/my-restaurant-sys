@@ -477,6 +477,8 @@
     "settings": "설정"
   },
   "product_dialog": {
+    "topping_added": "추가됨",
+    "topping_added_hint": "이미 추가한 토핑의 수량은 주문 목록의 해당 줄에서 변경합니다.",
     "special_instructions": "특별 요청",
     "special_instructions_placeholder": "이 메뉴에 대한 특별 요청이나 메모를 입력하세요...",
     "quantity": "수량",

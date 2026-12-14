@@ -220,6 +220,8 @@
         "settings": "الإعدادات"
     },
     "product_dialog": {
+        "topping_added": "مضاف",
+        "topping_added_hint": "يمكن تغيير كمية الإضافة من سطرها الخاص في الطلب.",
         "special_instructions": "تعليمات خاصة",
         "special_instructions_placeholder": "أضف أي تعليمات خاصة أو ملاحظات لهذا العنصر...",
         "quantity": "الكمية",

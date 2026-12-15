@@ -33,7 +33,8 @@ import ServiceRequestBanner from '../../components/ServiceRequestBanner';
 import SoundToggle from '../../components/SoundToggle';
 import { useAcknowledgeCallsOfTable } from '../../hooks/useAcknowledgeCallsOfTable';
 import { customerId } from '../../lib/default-customer';
-import { refusedNoteChange, syncFailureMessageKey } from '../../lib/order-sync';
+import { refusedNoteChange, syncFailureMessageKey, printedBillsOf } from '../../lib/order-sync';
+import PrintedBillDialog from '../../components/PrintedBillDialog';
 import { CANNOT_EMPTY_SENT_ORDER_KEY, noteIsLocked, noteLockedMessageKey, wouldEmptyASentOrder } from '../../lib/sent-items';
 
 type Mode = 'menu' | 'order';
@@ -93,6 +94,7 @@ export default function CaptainOrder() {
   const [editingItemUniqueId, setEditingItemUniqueId] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showOrderComment, setShowOrderComment] = useState(false);
+  const [printedBills, setPrintedBills] = useState<string[] | null>(null);
   // those who may take dishes back are also told how to change a note (take the dish back and add it again)
   const mayTakeBack = useRootStore((state: RootState) => Boolean(state.permissions?.reduce_sent_items));
 
@@ -234,7 +236,7 @@ export default function CaptainOrder() {
     }
   };
 
-  const handleSend = async () => {
+  const handleSend = async (newGuests = false) => {
     if (!table) return;
     try {
       if (!posProfile) {
@@ -286,9 +288,17 @@ export default function CaptainOrder() {
         invoice: isUpdatingOrder ? orderId : null,
         waiter: user.name,
         comments: orderComment || undefined,
+        new_guests: newGuests ? (1 as const) : undefined,
       };
 
       const result = await syncOrder(orderData);
+
+      // nothing was saved: the table has a printed bill, ask whether these are the next guests
+      const printed = printedBillsOf(result);
+      if (printed) {
+        setPrintedBills(printed);
+        return;
+      }
 
       if (result?.message && typeof result.message === 'object' && 'status' in result.message && result.message.status === 'Failure') {
         const reason = syncFailureMessageKey(result, isUpdatingOrder);
@@ -695,7 +705,7 @@ export default function CaptainOrder() {
           <div className="bg-white border-t border-gray-200 p-3 mx-3 mb-3 rounded-lg">
             {totalSummary}
             <Button
-              onClick={handleSend}
+              onClick={() => handleSend()}
               variant="default"
               size="lg"
               className="w-full h-12 text-base"
@@ -721,7 +731,7 @@ export default function CaptainOrder() {
         <div className="sticky bottom-0 lg:hidden bg-white border-t border-gray-200 p-3">
           {totalSummary}
           <Button
-            onClick={handleSend}
+            onClick={() => handleSend()}
             variant="default"
             size="lg"
             className="w-full h-12 text-base"
@@ -794,6 +804,15 @@ export default function CaptainOrder() {
         onOpenChange={setIsTransferCaptainOpen}
         currentCaptain={currentCaptain}
         onConfirm={handleCaptainTransferConfirm}
+      />
+
+      <PrintedBillDialog
+        invoices={printedBills}
+        onClose={() => setPrintedBills(null)}
+        onNewGuests={() => {
+          setPrintedBills(null);
+          void handleSend(true);
+        }}
       />
     </div>
   );

@@ -1,4 +1,11 @@
 {
+  "printed_bill": {
+    "title": "This table has a bill waiting for payment",
+    "description": "{{invoices}} is printed and not paid. Nothing was saved.",
+    "same_guests": "If the same guests want more, press \"Cancel\". The cashier adds it from the bill under Orders.",
+    "new_guests": "Order as the next guests",
+    "close": "Cancel"
+  },
   "order_tabs": {
     "remove_cart_title": "Remove Cart",
     "remove_cart_message": "This cart contains items. Do you want to remove it?",

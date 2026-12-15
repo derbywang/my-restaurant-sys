@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { refusedNoteChange, refusedTakingBack, syncFailureMessageKey } from './order-sync';
+import { printedBillsOf, refusedNoteChange, refusedTakingBack, syncFailureMessageKey } from './order-sync';
 
 const withTitle = (title: string) => ({
   message: { status: 'Failure' },
@@ -52,5 +52,18 @@ describe('refusedNoteChange', () => {
   it('is not fooled by the other refusal about sent dishes or by something that is not a server answer', () => {
     expect(refusedNoteChange(withTitle('Reduce not permitted'))).toBe(false);
     expect(refusedNoteChange(new Error('x'))).toBe(false);
+  });
+});
+
+describe('a second bill on a table whose bill is printed', () => {
+  it('reads the numbers of the printed bills from the refusal', () => {
+    const answer = { message: { status: 'Failure', reason: 'printed_bill_on_table', invoices: ['INV-1'] } };
+    expect(printedBillsOf(answer)).toEqual(['INV-1']);
+  });
+
+  it('is not any other refusal, nor a saved order', () => {
+    expect(printedBillsOf({ message: { status: 'Failure' } })).toBeNull();
+    expect(printedBillsOf({ message: { name: 'INV-1' } })).toBeNull();
+    expect(printedBillsOf(undefined)).toBeNull();
   });
 });

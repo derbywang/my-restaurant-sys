@@ -140,7 +140,7 @@ class TestBackfillPatch(URYFlowTestCase):
 		open_pos(CASHIER)
 		older = place_order(CASHIER, [(FOOD_ITEM, 1)], table=TABLES[0])
 		print_bill(older)
-		newer = place_order(CAPTAIN, [(FOOD_ITEM, 1)], table=TABLES[0])
+		newer = place_order(CAPTAIN, [(FOOD_ITEM, 1)], table=TABLES[0], new_guests=1)
 		self.assertNotEqual(older, newer)
 		frappe.db.set_value("POS Invoice", older, "creation", add_to_date(now_datetime(), days=-1, as_datetime=True), update_modified=False)
 		frappe.db.set_value("URY Table", TABLES[0], "latest_invoice_time", now_datetime())

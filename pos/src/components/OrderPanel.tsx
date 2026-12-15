@@ -19,7 +19,8 @@ import { DINE_IN } from '../data/order-types';
 import { t } from '../i18n';
 import { useCartTotals } from '../hooks/useCartTotals';
 import { customerId } from '../lib/default-customer';
-import { refusedNoteChange, refusedTakingBack, syncFailureMessageKey } from '../lib/order-sync';
+import { printedBillsOf, refusedNoteChange, refusedTakingBack, syncFailureMessageKey } from '../lib/order-sync';
+import PrintedBillDialog from './PrintedBillDialog';
 import {
   CANNOT_EMPTY_SENT_ORDER_KEY,
   canClearOrder,
@@ -67,6 +68,7 @@ const OrderPanel = () => {
   const [editingItem, setEditingItem] = useState<typeof activeOrders[0] | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showCommentDialog, setShowCommentDialog] = useState(false);
+  const [printedBills, setPrintedBills] = useState<string[] | null>(null);
 
   const calculateItemTotal = (item: typeof activeOrders[0]) => {
     const basePrice = item.selectedVariant?.price || item.price;
@@ -127,7 +129,7 @@ const OrderPanel = () => {
     setOrderComment(comment);
   };
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (newGuests = false) => {
     try {
       if (!posProfile) {
         throw new Error(t('errors.pos_profile_not_found'));
@@ -178,10 +180,18 @@ const OrderPanel = () => {
         last_modified_time: isUpdatingOrder ? (lastModifiedTime || undefined) : undefined,
         invoice: isUpdatingOrder ? orderId : null,
         waiter: user.name,
-        comments: orderComment || undefined
+        comments: orderComment || undefined,
+        new_guests: newGuests ? (1 as const) : undefined
       };
 
       const result = await syncOrder(orderData);
+
+      // nothing was saved: the table has a printed bill, ask whether these are the next guests
+      const printed = printedBillsOf(result);
+      if (printed) {
+        setPrintedBills(printed);
+        return;
+      }
 
       // sync_order returns { status: 'Failure' } instead of throwing when the
       // write is rejected (stale last_modified_time, table already occupied,
@@ -435,7 +445,7 @@ const OrderPanel = () => {
               <p className="mb-4 -mt-2 text-xs text-amber-600">{t('cart.tax_unavailable')}</p>
             )}
             <Button
-              onClick={handleSubmit}
+              onClick={() => handleSubmit()}
               variant="default"
               size="default"
               className="w-full"
@@ -470,6 +480,15 @@ const OrderPanel = () => {
           itemToReplace={editingItem}
         />
       )}
+
+      <PrintedBillDialog
+        invoices={printedBills}
+        onClose={() => setPrintedBills(null)}
+        onNewGuests={() => {
+          setPrintedBills(null);
+          void handleSubmit(true);
+        }}
+      />
 
       <CommentDialog
         isOpen={showCommentDialog}

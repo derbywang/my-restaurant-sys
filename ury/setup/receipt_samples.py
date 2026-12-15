@@ -164,6 +164,8 @@ def _order(profile, cashier, items, table=None, room=None, order_type="Dine In")
 			items=rows, cashier=cashier, owner=cashier, mode_of_payment=profile.payments[0].mode_of_payment,
 			customer=customer, no_of_pax=1, last_invoice=None, last_modified_time=None, waiter=cashier,
 			pos_profile=profile.name, table=table, invoice=None, order_type=order_type, room=room,
+			# a free table may still have a printed bill waiting to be paid: a sample is a bill of its own
+			new_guests=1,
 		)
 	if not result or not result.get("name"):
 		frappe.throw(f"sync_order did not create the order: {result}")

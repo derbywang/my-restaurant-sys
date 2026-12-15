@@ -1,4 +1,11 @@
 {
+    "printed_bill": {
+        "title": "هذه الطاولة لديها فاتورة بانتظار الدفع",
+        "description": "{{invoices}} مطبوعة ولم تُدفع. لم يتم حفظ أي شيء.",
+        "same_guests": "إذا كان نفس الزبائن يريدون إضافة، فاضغط «إلغاء». يضيفها أمين الصندوق من الفاتورة في الطلبات.",
+        "new_guests": "طلب للزبائن التاليين",
+        "close": "إلغاء"
+    },
     "_meta": {
         "language_code": "ar",
         "translation_method": "machine_translated",

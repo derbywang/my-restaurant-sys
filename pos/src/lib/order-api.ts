@@ -100,6 +100,8 @@ export interface SyncOrderRequest {
   last_modified_time?: string;
   comments?: string | null;
   room?: string;
+  /** The cashier said these are the next guests: a second bill on a table whose bill is printed and not paid. */
+  new_guests?: 1;
 }
 
 /**
@@ -107,7 +109,7 @@ export interface SyncOrderRequest {
  * when the backend rejects the write (e.g. stale last_modified_time, table already
  * occupied, or an already-billed invoice).
  */
-export type SyncOrderResponse = POSInvoice | { status: 'Failure' };
+export type SyncOrderResponse = POSInvoice | { status: 'Failure'; reason?: string; invoices?: string[] };
 
 export const syncOrder = async (data: SyncOrderRequest) => {
   return call.post('ury.ury.doctype.ury_order.ury_order.sync_order', data) as Promise<{ message: SyncOrderResponse }>;

@@ -34,6 +34,17 @@ export function syncFailureMessageKey(response: unknown, updating: boolean): str
   return updating ? 'errors.order_modified' : 'errors.order_sync_failed';
 }
 
+/**
+ * The server would not make a second bill on a table whose bill is printed and not paid: the numbers of the
+ * printed bills, or null for any other answer. The order is sent again with `new_guests` when the user says
+ * these are the next guests.
+ */
+export function printedBillsOf(response: unknown): string[] | null {
+  const message = (response as { message?: { status?: unknown; reason?: unknown; invoices?: unknown } } | null | undefined)?.message;
+  if (message?.status !== 'Failure' || message.reason !== 'printed_bill_on_table') return null;
+  return Array.isArray(message.invoices) ? message.invoices.filter((name): name is string => typeof name === 'string') : [];
+}
+
 /** The server refused to take back a dish that was already sent (`sync_order` throws with this title). */
 export function refusedTakingBack(response: unknown): boolean {
   return serverTitles(response).includes('reduce not permitted');

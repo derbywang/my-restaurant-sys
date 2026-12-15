@@ -1,4 +1,11 @@
 {
+  "printed_bill": {
+    "title": "この席には会計待ちの伝票があります",
+    "description": "{{invoices}} は印刷済みで、まだ会計していません。何も保存していません。",
+    "same_guests": "同じお客様の追加なら「やめる」を押します。追加は、レジ担当が「伝票」→「会計待ち」の伝票から行います。",
+    "new_guests": "次のお客様として注文",
+    "close": "やめる"
+  },
   "order_tabs": {
     "remove_cart_title": "カートを削除",
     "remove_cart_message": "このカートには商品が入っています。削除しますか？",

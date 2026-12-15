@@ -1,4 +1,11 @@
 {
+  "printed_bill": {
+    "title": "이 테이블에는 결제 대기 중인 전표가 있습니다",
+    "description": "{{invoices}} 는 인쇄되었고 아직 결제되지 않았습니다. 아무것도 저장되지 않았습니다.",
+    "same_guests": "같은 손님의 추가 주문이면 \"취소\"를 누르세요. 추가는 계산 담당이 주문 내역의 해당 전표에서 합니다.",
+    "new_guests": "다음 손님으로 주문",
+    "close": "취소"
+  },
   "order_tabs": {
     "remove_cart_title": "장바구니 삭제",
     "remove_cart_message": "이 장바구니에 상품이 있습니다. 삭제하시겠습니까?",

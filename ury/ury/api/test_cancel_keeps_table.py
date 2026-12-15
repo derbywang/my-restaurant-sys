@@ -43,7 +43,7 @@ class TestCancelKeepsTheTable(URYFlowTestCase):
 		first = place_order(CAPTAIN, [(FOOD_ITEM, 1)], table=TABLE)
 		print_bill(first, CASHIER)  # the guests are at the register: the table is free
 		self.assertEqual(self._table().occupied, 0)
-		second = place_order(CAPTAIN, [(FOOD_ITEM, 2)], table=TABLE)  # the next guests: a new order
+		second = place_order(CAPTAIN, [(FOOD_ITEM, 2)], table=TABLE, new_guests=1)  # the next guests: a new order
 		self.assertNotEqual(first, second)
 		self.assertEqual(self._table().occupied, 1)
 		return first, second
@@ -68,7 +68,7 @@ class TestCancelKeepsTheTable(URYFlowTestCase):
 		"""Another printed bill is guests at the register, not guests at the table."""
 		first = place_order(CAPTAIN, [(FOOD_ITEM, 1)], table=TABLE)
 		print_bill(first, CASHIER)
-		second = place_order(CAPTAIN, [(FOOD_ITEM, 1)], table=TABLE)
+		second = place_order(CAPTAIN, [(FOOD_ITEM, 1)], table=TABLE, new_guests=1)
 		print_bill(second, CASHIER)
 		self._open_self_ordering()
 		self._cancel(first)

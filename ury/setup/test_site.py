@@ -337,7 +337,7 @@ def open_pos(user=CASHIER, strict=False):
     return opening
 
 
-def place_order(user, items, table=None, order_type="Dine In", invoice=None, customer=CUSTOMER, no_of_pax=1, room=ROOM, last_modified_time=None):
+def place_order(user, items, table=None, order_type="Dine In", invoice=None, customer=CUSTOMER, no_of_pax=1, room=ROOM, last_modified_time=None, new_guests=None):
     """Take (or update) an order through `sync_order`. `items` is [(item_code, qty), ...] or, with a note for
     the kitchen, [(item_code, qty, comment), ...]; prices are set by the server from the menu.
     Returns the draft POS Invoice name."""
@@ -365,6 +365,7 @@ def place_order(user, items, table=None, order_type="Dine In", invoice=None, cus
             invoice=invoice,
             order_type=order_type,
             room=room,
+            new_guests=new_guests,
         )
     if not result or result.get("status") == "Failure" or not result.get("name"):
         frappe.throw(f"sync_order did not create the order: {result}")

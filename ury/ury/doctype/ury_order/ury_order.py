@@ -6,7 +6,7 @@ import frappe
 from ury.ury.api.branch_realtime import publish_to_branch
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import flt
+from frappe.utils import cint, flt
 from erpnext.controllers.queries import item_query
 from ury.ury_pos.api import getBranch, getBranchRoom, getRoom, posOpening
 from ury.ury.api.merged_bill import allocate_payments, apply_pair_tax, check_change_is_cash, check_expected_total, lock_for_payment
@@ -491,6 +491,28 @@ def release_table_of_invoice(invoice_name, table):
         return False
     release_merge_cluster_tables(table)
     return True
+
+
+def printed_bills_on_table(table):
+    """The orders of the table (or of the tables put together with it) whose bill is printed and not paid.
+
+    A take away table has none: several printed bills waiting there are the normal case."""
+    if not table or frappe.db.get_value("URY Table", table, "is_take_away"):
+        return []
+    cluster = set(_get_table_group(table))
+    rows = frappe.get_all(
+        "POS Invoice",
+        filters={"docstatus": 0, "invoice_printed": 1, "is_return": 0},
+        or_filters=[["restaurant_table", "in", list(cluster)]] + [["custom_merged_tables", "like", f"%{name}%"] for name in cluster],
+        fields=["name", "restaurant_table", "custom_merged_tables"],
+        order_by="creation asc",
+    )
+    # `like` also finds T-10 for T-1: the names of the merged tables are compared whole
+    return [
+        row.name
+        for row in rows
+        if row.restaurant_table in cluster or cluster & set(_parse_merged_with(row.custom_merged_tables))
+    ]
 
 
 @frappe.whitelist()
@@ -1495,7 +1517,8 @@ def sync_order(
     order_type=None,
     aggregator_id=None,
     room=None,
-    merged_tables=None
+    merged_tables=None,
+    new_guests=None
 ):
     
     user_role = frappe.get_roles()
@@ -1623,6 +1646,14 @@ def sync_order(
                 ),
             )
             return {"status": "Failure"}
+
+    # A second bill on a table whose bill is printed and not paid: right for the next guests, a mistake when it is an
+    # addition of the same guests (the printed bill stays, and the kitchen gets every line of the cart again). The
+    # caller says which it is (`new_guests`); nothing is written before that.
+    if not invoice.name and not cint(new_guests):
+        printed = printed_bills_on_table(table)
+        if printed:
+            return {"status": "Failure", "reason": "printed_bill_on_table", "invoices": printed}
 
     if not customer:
         frappe.throw("Please enter valid customer details")

@@ -1,4 +1,11 @@
 {
+  "printed_bill": {
+    "title": "这张桌有待结账的账单",
+    "description": "{{invoices}} 已打印、尚未结账。本次没有保存任何内容。",
+    "same_guests": "如果是同一批客人加菜，请按“取消”。加菜由收银员从“订单”里的那张账单进行。",
+    "new_guests": "作为下一批客人下单",
+    "close": "取消"
+  },
   "order_tabs": {
     "remove_cart_title": "移除购物车",
     "remove_cart_message": "此购物车中有商品，要移除吗？",

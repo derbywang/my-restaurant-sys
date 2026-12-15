@@ -959,7 +959,7 @@ class TestWhichTablesTheButtonIsNotOfferedFor(SelfOrderingCase):
 	def test_the_next_guests_order_on_the_table_does_not_block_it(self):
 		old = place_order(CAPTAIN, [(FOOD_ITEM, 1)], table=TABLE)
 		print_bill(old, CASHIER)
-		place_order(CAPTAIN, [(ALCOHOL_ITEM, 1)], table=TABLE)  # a new order: the table is occupied again
+		place_order(CAPTAIN, [(ALCOHOL_ITEM, 1)], table=TABLE, new_guests=1)  # a new order: the table is occupied again
 		self.assertEqual(frappe.db.get_value("URY Table", TABLE, "occupied"), 1)
 		self.assertNotIn(TABLE, self.tables()["blocked"])
 		self.assertTrue(self.staff_open()["tables"])

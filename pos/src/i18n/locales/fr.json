@@ -1,4 +1,11 @@
 {
+  "printed_bill": {
+    "title": "Cette table a une addition en attente de paiement",
+    "description": "{{invoices}} est imprimée et non payée. Rien n'a été enregistré.",
+    "same_guests": "Si les mêmes clients veulent ajouter, appuyez sur « Annuler ». La caisse l'ajoute depuis l'addition dans les commandes.",
+    "new_guests": "Commander pour les clients suivants",
+    "close": "Annuler"
+  },
   "order_tabs": {
     "remove_cart_title": "Supprimer le panier",
     "remove_cart_message": "Ce panier contient des articles. Voulez-vous le supprimer ?",

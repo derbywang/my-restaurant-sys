@@ -77,6 +77,19 @@ class TestTheCommand(unittest.TestCase):
 		self.assertEqual(sum(t in reader.pages[0].extract_text() for t in TABLES), 6)
 		self.assertEqual(sum(t in reader.pages[1].extract_text() for t in TABLES), 4)
 
+	def test_a_table_name_the_text_reader_splits_is_still_found(self):
+		# pypdf reads "R-TA" back as "R- TA" (a space after the hyphen before a capital T): the check must not fail for it
+		names = ["R-TA", "R-T", "A-T1", "R-01"]
+		run = Run(self, tables=names)
+		self.assertEqual(run.code, 0, run.text)
+		self.assertTrue(os.path.isfile(run.output))
+
+	def test_the_check_still_notices_a_name_that_is_not_in_the_pdf(self):
+		data = qr_pdf.render_pdf(qr_pdf.codes_for(PROFILE, ["R-TA", "R-01"], URL, SECRET), None)
+		with self.assertRaises(qr_pdf.QrPdfError) as error:
+			qr_pdf.verify_pdf(data, ["R-TA", "R-01", "R-99"])
+		self.assertIn("R-99", str(error.exception))
+
 	def test_the_page_count_follows_six_a_page(self):
 		for count, pages in ((1, 1), (6, 1), (7, 2), (13, 3)):
 			run = Run(self, tables=[f"T{n:02d}" for n in range(count)])

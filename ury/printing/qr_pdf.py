@@ -132,6 +132,10 @@ def verify_codes(codes, profile, secret):
 		raise QrPdfError("別の秘密鍵でも通るトークンがあります（署名が効いていません）")
 
 
+def _without_space(text):
+	return "".join(text.split())
+
+
 def verify_pdf(data, tables):
 	"""The PDF has the pages and the table names it should."""
 	from pypdf import PdfReader
@@ -140,8 +144,10 @@ def verify_pdf(data, tables):
 	pages = len(reader.pages)
 	if pages != math.ceil(len(tables) / PER_PAGE):
 		raise QrPdfError(f"ページ数が合いません（{pages}）")
-	text = "\n".join(page.extract_text() for page in reader.pages)
-	missing = [t for t in tables if t not in text]
+	# pypdf puts a space into some letter pairs when it reads the text back ("R-TA" comes out as "R- TA"), although the
+	# PDF itself is right; so the names are compared without any white space
+	text = _without_space("\n".join(page.extract_text() for page in reader.pages))
+	missing = [t for t in tables if _without_space(t) not in text]
 	if missing:
 		raise QrPdfError("PDF に卓名がない: " + ", ".join(missing))
 	return pages

@@ -13,7 +13,7 @@
 # 4 drop the trial site (only a name that starts with ury-trial- can be dropped) and check that it is gone
 # Exit 0 = the tests passed and the trial site is clean: then the modules may run on ury-test.localhost.
 set -u
-BENCH="$(cd "$(dirname "$0")/../../.." && pwd)"
+BENCH="${URY_BENCH:-$(cd "$(dirname "$0")/../../.." && pwd)}"  # URY_BENCH: run this copy of the script (a git worktree) against the real bench
 cd "$BENCH" || exit 2
 if [ -z "${DB_ROOT_PASSWORD:-}" ]; then
   SECRET_FILE="${URY_TRIAL_ENV:-$HOME/.ury_trial_env}"
@@ -51,6 +51,8 @@ cleanup() {
   case "$TRIAL" in
     ury-trial-*)
       if [ -d "sites/$TRIAL" ]; then
+        # --force --no-backup is used on a throw-away site only: the name is shown here, and any other name is refused above
+        echo "DROPPING THE TRIAL SITE (--force --no-backup): $TRIAL"
         bench drop-site "$TRIAL" --force --no-backup --mariadb-root-password "$DB_ROOT_PASSWORD" >"$LOG/drop.log" 2>&1
         # the archived copy is removed too (it can show up a moment later: look again before giving up)
         for _try in 1 2 3; do
@@ -59,6 +61,7 @@ cleanup() {
           sleep 2
         done
       fi;;
+    *) echo "REFUSING TO DROP '$TRIAL': it is not a trial site (the name must start with ury-trial-)"; rc=1;;
   esac
   echo "TIME drop trial site: $(( $(now) - t1 )) s"
   if [ -d "sites/$TRIAL" ] || ls -d archived/sites/"$TRIAL"* >/dev/null 2>&1; then echo "TRIAL SITE STILL THERE: $TRIAL"; rc=1; else echo "trial site is gone"; fi

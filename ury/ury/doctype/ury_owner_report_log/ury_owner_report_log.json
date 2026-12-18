@@ -1,0 +1,129 @@
+{
+ "actions": [],
+ "autoname": "format:{business_day}-{target}",
+ "creation": "2026-12-17 15:00:00.000000",
+ "default_view": "List",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "business_day",
+  "target",
+  "status",
+  "attempts",
+  "sent_at",
+  "trigger",
+  "forced_count",
+  "webhook_tail",
+  "recipient_status",
+  "message_bytes",
+  "self_check_ok",
+  "error"
+ ],
+ "fields": [
+  {
+   "fieldname": "business_day",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Business Day",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "target",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Target",
+   "options": "owner\npreview",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Status",
+   "options": "Sent\nFailed",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "attempts",
+   "fieldtype": "Int",
+   "label": "Attempts",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sent_at",
+   "fieldtype": "Datetime",
+   "label": "Sent At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "trigger",
+   "fieldtype": "Select",
+   "label": "Trigger",
+   "options": "scheduled\nmanual",
+   "read_only": 1
+  },
+  {
+   "description": "How many times the day was sent again by hand although it had been sent (force)",
+   "fieldname": "forced_count",
+   "fieldtype": "Int",
+   "label": "Forced Resends",
+   "read_only": 1
+  },
+  {
+   "description": "The last 4 characters of the address only",
+   "fieldname": "webhook_tail",
+   "fieldtype": "Data",
+   "label": "Webhook",
+   "read_only": 1
+  },
+  {
+   "description": "E-mail only: for every recipient the masked address, a short id and Sent or Failed. A retry sends to the ones that are not Sent",
+   "fieldname": "recipient_status",
+   "fieldtype": "Small Text",
+   "label": "Recipients",
+   "read_only": 1
+  },
+  {
+   "fieldname": "message_bytes",
+   "fieldtype": "Int",
+   "label": "Message Bytes",
+   "read_only": 1
+  },
+  {
+   "default": "1",
+   "fieldname": "self_check_ok",
+   "fieldtype": "Check",
+   "label": "Self Check OK",
+   "read_only": 1
+  },
+  {
+   "fieldname": "error",
+   "fieldtype": "Small Text",
+   "label": "Error",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-12-18 08:10:00.000000",
+ "modified_by": "Administrator",
+ "module": "URY",
+ "name": "URY Owner Report Log",
+ "naming_rule": "Expression",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "delete": 1,
+   "export": 0,
+   "read": 1,
+   "role": "System Manager",
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

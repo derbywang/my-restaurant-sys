@@ -24,7 +24,7 @@ import re
 import time
 
 import frappe
-from frappe.utils import add_to_date, now_datetime
+from frappe.utils import add_to_date, flt, now_datetime
 
 FAIL, WARN, INFO = "FAIL", "WARN", "INFO"
 STAFF_ROLES = ("URY Captain", "URY Cashier")
@@ -36,6 +36,7 @@ ERROR_LOG_HOURS = 24
 URY_JOBS = (
 	"ury.ury.api.self_ordering.delete_old_sessions",
 	"ury.ury.api.ury_kot_validation.kotValidationThread",
+	"ury.ury.owner_report.service.tick",
 )
 KNOWN_ERROR_TITLES = ("KOT Error", "Print Fail", "URY Setup Error", "Bill Merge Error", "KOT Error Log")
 
@@ -467,6 +468,44 @@ def _check_discount():
 	return found
 
 
+def _check_write_off_limit():
+	"""`write_off_limit` of the POS Profile: a provisional policy is 0 (a difference of a yen stays visible as an unpaid
+	rest instead of being written off silently); the tax adviser's answer is still awaited, so this is only a WARN and the
+	text does not claim that 0 is the rule. A new POS Profile is made with the ERPNext default (1)."""
+	found = []
+	for profile in frappe.get_all("POS Profile", filters={"restaurant": ("is", "set"), "disabled": 0}, fields=["name", "write_off_limit"]):
+		if flt(profile.write_off_limit) != 0:
+			found.append((WARN, f"POS Profile {profile.name}: write_off_limit is {flt(profile.write_off_limit):g}; the provisional policy is 0 (awaiting the tax adviser's answer): a difference up to this amount is written off to the Write Off account automatically"))
+	return found
+
+
+def _check_owner_report_mail():
+	"""The owner's daily report by e-mail (`ury_owner_report_channel` = email): without a way to send (SMTP host and sender
+	address) or without a recipient the report is never sent. A WARN only; the values (addresses, password) are never
+	written into the text. Nothing is said when the channel is not e-mail."""
+	from ury.ury.owner_report import senders, service
+
+	conf = service.settings()
+	if conf["channel"] != "email":
+		return []
+	found = []
+	smtp = conf["smtp"]
+	if not smtp["host"] or not smtp["from"]:
+		found.append((WARN, "owner report: the channel is email but the SMTP settings are missing (ury_owner_report_smtp_host and ury_owner_report_smtp_from in the site config): nothing can be sent"))
+	given = str(frappe.conf.get("ury_owner_report_smtp_security") or "").strip().lower()
+	if given not in ("", "ssl", "starttls"):
+		found.append((WARN, "owner report: ury_owner_report_smtp_security must be ssl or starttls (a plain connection is never used); it is taken as ssl"))
+	if not any(conf["urls"].values()):
+		found.append((WARN, "owner report: the channel is email but there is no valid recipient (ury_owner_report_email_to and ury_owner_report_preview_email_to are empty): nothing is sent"))
+	for key in service.EMAIL_TARGETS.values():
+		raw = frappe.conf.get(key)
+		given = [p for p in (raw if isinstance(raw, (list, tuple)) else re.split(r"[,;\s]+", str(raw or ""))) if str(p).strip()]
+		bad = len(given) - len(senders.split_addresses(raw))
+		if bad > 0:
+			found.append((WARN, f"owner report: {bad} entr{'y' if bad == 1 else 'ies'} of {key} {'is' if bad == 1 else 'are'} not a valid address (or repeated) and will be skipped"))
+	return found
+
+
 def _check_receipt_format():
 	from ury.setup.jp_tax import RECEIPT_FORMAT
 
@@ -751,6 +790,8 @@ CHECKS = (
 	("registration number", _check_tax_id),
 	("price mode", _check_price_mode),
 	("discount", _check_discount),
+	("write off limit", _check_write_off_limit),
+	("owner report mail", _check_owner_report_mail),
 	("receipt format", _check_receipt_format),
 	("payment method accounts", _check_payment_accounts),
 	("POS Profile print settings", _check_print_settings),

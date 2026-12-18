@@ -230,6 +230,9 @@ scheduler_events = {
     "cron":{
 		"* * * * *":[
 			"ury.ury.api.ury_kot_validation.kotValidationThread"
+		],
+		"*/5 * * * *": [
+			"ury.ury.owner_report.service.tick"
 		]
 	}
 # 	"all": [

@@ -415,6 +415,35 @@ class TestSiteAndPayment(Rollback, URYTestCase):
 		frappe.db.set_value("POS Profile", POS_PROFILE, "custom_enable_discount", 1)
 		self.assertTrue(mentions(levels(deploy_check._check_discount), POS_PROFILE, deploy_check.WARN))
 
+	def test_a_write_off_limit_that_is_not_zero_is_a_warning_only(self):
+		from ury.setup.test_site import POS_PROFILE
+
+		before = frappe.db.get_value("POS Profile", POS_PROFILE, ["write_off_limit", "disabled"], as_dict=True)
+		self.addCleanup(lambda: [frappe.db.set_value("POS Profile", POS_PROFILE, k, v) for k, v in before.items()])
+		frappe.db.set_value("POS Profile", POS_PROFILE, "write_off_limit", 0)
+		self.assertFalse(mentions(levels(deploy_check._check_write_off_limit), POS_PROFILE))
+		frappe.db.set_value("POS Profile", POS_PROFILE, "write_off_limit", 1)
+		found = levels(deploy_check._check_write_off_limit)
+		self.assertTrue(mentions(found, POS_PROFILE, deploy_check.WARN))
+		self.assertFalse([lv for lv, _ in found if lv != deploy_check.WARN])  # never a FAIL
+		self.assertIn("provisional", found[0][1])
+		self.assertNotIn("shop rule", found[0][1])
+		# a disabled POS Profile is left out
+		frappe.db.set_value("POS Profile", POS_PROFILE, "disabled", 1)
+		self.assertFalse(mentions(levels(deploy_check._check_write_off_limit), POS_PROFILE))
+
+	def test_a_warning_does_not_fail_the_update(self):
+		"""deploy/update.sh runs `ensure_ok`: it raises for a FAIL only."""
+		from unittest import mock
+
+		warn = [{"check": "write off limit", "level": deploy_check.WARN, "detail": "x"}]
+		with mock.patch.object(deploy_check, "run", return_value=warn):
+			self.assertEqual(deploy_check.ensure_ok(), warn)
+		fail = warn + [{"check": "other", "level": deploy_check.FAIL, "detail": "y"}]
+		with mock.patch.object(deploy_check, "run", return_value=fail):
+			with self.assertRaises(frappe.ValidationError):
+				deploy_check.ensure_ok()
+
 	def test_the_receipt_format_must_be_the_template_file(self):
 		from ury.setup.jp_tax import RECEIPT_FORMAT, refresh_receipt_format
 

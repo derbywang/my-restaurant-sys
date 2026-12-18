@@ -61,6 +61,18 @@ class TestWhatThePublicEntranceDoesNotOffer(unittest.TestCase):
 		for name in sorted(functions) + ["a_method_that_does_not_exist", ""]:
 			self.assert_not_offered("POST", entrance.API_PREFIX + name)
 
+	def test_the_owner_report_is_not_reachable_from_the_public_entrance(self):
+		"""The owner report (manual entrances, System Manager only) is not in any list of the ordering page, so the
+		public entrance refuses it; and no list of the entrance names it."""
+		source = (REPO / "ury" / "ury" / "api" / "owner_report.py").read_text(encoding="utf-8")
+		functions = re.findall(r"^def (\w+)", source, re.M)
+		self.assertIn("send_owner_report_now", functions)
+		for name in functions:
+			for http_method in ("GET", "POST"):
+				self.assert_not_offered(http_method, f"/api/method/ury.ury.api.owner_report.{name}")
+		listed = entrance.GUEST_METHODS | entrance.NOT_OFFERED_METHODS
+		self.assertFalse([m for m in listed if "owner_report" in m])
+
 	def test_a_method_is_taken_at_its_exact_path(self):
 		method = "ury.ury.api.self_ordering.get_customer_menu"
 		for path in ("/api/v1/method/" + method, "/api/v2/method/" + method, "/api/method/" + method + "/"):

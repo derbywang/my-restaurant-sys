@@ -36,6 +36,7 @@ import {
   type SplitGroupInvoice,
 } from '../lib/invoice-api';
 import { formatMergedTableLabel } from '../lib/table-utils';
+import { useBarcodeScan } from '../hooks/useBarcodeScan';
 import { t } from '../i18n';
 
 function getOrderTableLabel(
@@ -78,6 +79,7 @@ export default function Orders() {
     selectOrder,
     clearSelectedOrder,
     orderSearchQuery,
+    searchScanned,
     permissions
   } = useRootStore();
 
@@ -180,6 +182,9 @@ export default function Orders() {
     });
     return formattedDate;
   };
+
+  // the bill the guest brings has its number as a barcode; only the tab of the bills waiting for payment listens
+  useBarcodeScan(selectedStatus === 'Draft', searchScanned);
 
   const handleOrderClick = (order: any) => {
     selectOrder(order);

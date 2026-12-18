@@ -144,6 +144,12 @@ const Header = () => {
               className="h-fit p-0 w-full bg-transparent border-0 focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
               value={searchValue}
               onChange={searchOnChange}
+              onKeyDown={(e) => {
+                // Enter (a scanner sends it too): search at once, and let the next input replace what is there
+                if (location.pathname !== '/orders' || e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+                setOrderSearchQuery(orderSearchInput);
+                e.currentTarget.select();
+              }}
             />
             <div className="flex items-center gap-2 text-gray-400">
               <Command className="w-4 h-4" />

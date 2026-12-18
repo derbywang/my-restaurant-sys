@@ -3,6 +3,7 @@ import { OrderType } from '../../data/order-types';
 import { call } from '@ury/core';
 import { getPOSInvoices, getPOSInvoiceItems, getSplitGroup, mapSplitGroupInvoiceToPOSInvoice, POSInvoiceItem, POSInvoiceTax } from '../../lib/invoice-api';
 import { searchPosInvoice } from '../../lib/invoice-api';
+import { billToOpen, normalizeQuery, readScanAutoOpen } from '../../lib/scan-buffer';
 
 export interface POSInvoice {
   name: string;
@@ -50,6 +51,8 @@ export interface OrdersState {
   selectedOrderLoading: boolean;
   selectedOrderError: string | null;
   orderSearchQuery: string;
+  /** The number just scanned, until its search has answered. */
+  pendingScan: string | null;
 }
 
 export interface OrdersActions {
@@ -61,18 +64,28 @@ export interface OrdersActions {
   selectOrder: (order: POSInvoice) => Promise<void>;
   clearSelectedOrder: () => void;
   setOrderSearchQuery: (query: string) => void;
+  /** Search for a scanned invoice number; a printed bill that is exactly it gets selected. */
+  searchScanned: (code: string) => Promise<void>;
 }
 
 export type OrdersSlice = OrdersState & OrdersActions;
 
 const ITEMS_PER_PAGE = 10;
 
+// read when the app loads: a later screen may no longer have the parameter in its address
+const scanAutoOpen =
+  typeof window === 'undefined' ? true : readScanAutoOpen(window.location.search, window.localStorage);
+
 export const createOrdersSlice: StateCreator<
   OrdersSlice,
   [],
   [],
   OrdersSlice
-> = (set, get) => ({
+> = (set, get) => {
+  // only the answer of the last request is shown: a slow one must not replace a newer search
+  let latestFetch = 0;
+
+  return {
   // Initial state
   orders: [],
   orderLoading: false,
@@ -89,9 +102,11 @@ export const createOrdersSlice: StateCreator<
   selectedOrderLoading: false,
   selectedOrderError: null,
   orderSearchQuery: '',
+  pendingScan: null,
 
   // Actions
   fetchOrders: async (page = 1) => {
+    const request = ++latestFetch;
     try {
       set({ orderLoading: true, error: null });
       const { orderSearchQuery, selectedStatus } = get();
@@ -103,7 +118,8 @@ export const createOrdersSlice: StateCreator<
       
       if (orderSearchQuery && orderSearchQuery.trim()) {
         // Use search API
-        const res = await searchPosInvoice(orderSearchQuery, selectedStatus);
+        const res = await searchPosInvoice(normalizeQuery(orderSearchQuery), selectedStatus);
+        if (request !== latestFetch) return;
         set({
           orders: res.data || [],
           pagination: {
@@ -113,6 +129,13 @@ export const createOrdersSlice: StateCreator<
           },
           orderLoading: false
         });
+        const scanned = get().pendingScan;
+        if (scanned && scanned === orderSearchQuery) {
+          set({ pendingScan: null });
+          const bill = billToOpen<POSInvoice>(scanned, res.data || [], scanAutoOpen);
+          // the same as a click on its card
+          if (bill && selectedStatus === 'Draft') await get().selectOrder(bill);
+        }
         return;
       }
       // Default fetch
@@ -124,6 +147,7 @@ export const createOrdersSlice: StateCreator<
         limit_start: limitStart,
         paid_limit: paidLimit
       });
+      if (request !== latestFetch) return;
       set({ 
         orders: invoices,
         pagination: {
@@ -134,7 +158,9 @@ export const createOrdersSlice: StateCreator<
         orderLoading: false 
       });
     } catch (error) {
+      if (request !== latestFetch) return;
       set({ 
+        pendingScan: null,
         error: error instanceof Error ? error.message : 'Failed to fetch orders',
         orderLoading: false 
       });
@@ -156,7 +182,7 @@ export const createOrdersSlice: StateCreator<
   },
 
   setSelectedStatus: async (status) => {
-    set({ selectedStatus: status });
+    set({ selectedStatus: status, pendingScan: null });
     // Clear selected order when status changes
     get().clearSelectedOrder();
     await get().fetchOrders(1); // Reset to first page when status changes
@@ -227,5 +253,17 @@ export const createOrdersSlice: StateCreator<
     }
   },
 
-  setOrderSearchQuery: (query) => set({ orderSearchQuery: query }),
-}); 
+  setOrderSearchQuery: (query) => {
+    if (query !== get().orderSearchQuery) set({ orderSearchQuery: query, pendingScan: null });
+  },
+
+  searchScanned: async (code) => {
+    // the bill shown until now is not the one in the cashier's hand: never leave it beside the result
+    get().clearSelectedOrder();
+    const unchanged = get().orderSearchQuery === code;
+    set({ orderSearchQuery: code, pendingScan: code });
+    // a new query is fetched by the orders screen; the same one again is fetched here
+    if (unchanged) await get().fetchOrders(1);
+  },
+  };
+}; 
